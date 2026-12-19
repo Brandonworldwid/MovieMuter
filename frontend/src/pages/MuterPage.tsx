@@ -1,22 +1,26 @@
 import { useMemo, useState } from 'react'
 import {
+  AudioWaveform,
+  Check,
   CheckCircle2,
-  FolderOpen,
+  Cpu,
   Film,
+  FolderOpen,
   FolderPlus,
+  Layers,
   Loader2,
   Play,
   RefreshCw,
   Save,
+  Search,
   ShieldCheck,
   Sparkles,
   Square,
+  Subtitles,
   Trash2,
   Upload,
   Volume2,
   VolumeX,
-  AudioWaveform,
-  Layers,
 } from 'lucide-react'
 import { basename, nativeOpenPath, nativePickFiles, nativePickFolder, nativeReveal } from '../lib/api'
 import type { HealthInfo, JobState, MediaProbe, SettingsMap } from '../lib/types'
@@ -53,8 +57,17 @@ interface MuterPageProps {
 const STEPS = [
   { id: 1, label: 'Extract' },
   { id: 2, label: 'Transcribe' },
-  { id: 3, label: 'Mute & Remux' },
+  { id: 3, label: 'Mute' },
   { id: 4, label: 'Verify' },
+]
+
+const MUTE_MODES = [
+  { value: 'silence', label: 'Silence' },
+  { value: 'reverse', label: 'Reverse-Vocal' },
+  { value: 'muffle', label: '350 Hz Muffle' },
+  { value: 'bleep', label: '1 kHz Bleep' },
+  { value: 'soft_chime', label: 'Soft Chime' },
+  { value: 'custom_wav', label: 'Custom .WAV' },
 ]
 
 export function MuterPage({
@@ -88,6 +101,7 @@ export function MuterPage({
   const [dragActive, setDragActive] = useState(false)
   const [savingPreset, setSavingPreset] = useState(false)
   const [newPresetName, setNewPresetName] = useState('')
+  const [wordFilter, setWordFilter] = useState('')
 
   const wordCounts = useMemo(() => {
     if (Object.keys(job.word_counts).length > 0) return job.word_counts
@@ -98,20 +112,38 @@ export function MuterPage({
     const s = new Set<string>(settings?.filter_words || [])
     Object.keys(wordCounts).forEach((w) => s.add(w))
     selectedWords.forEach((w) => s.add(w))
-    return Array.from(s).sort((a, b) => (wordCounts[b] || 0) - (wordCounts[a] || 0) || a.localeCompare(b))
+    return Array.from(s).sort(
+      (a, b) => (wordCounts[b] || 0) - (wordCounts[a] || 0) || a.localeCompare(b)
+    )
   }, [settings?.filter_words, wordCounts, selectedWords])
+
+  const visibleWords = useMemo(() => {
+    const q = wordFilter.trim().toLowerCase()
+    if (!q) return allWords
+    return allWords.filter((w) => w.toLowerCase().includes(q))
+  }, [allWords, wordFilter])
 
   const totalSelectedHits = useMemo(
     () => selectedWords.reduce((acc, w) => acc + (wordCounts[w] || 0), 0),
     [selectedWords, wordCounts]
   )
 
-  const hasTranscript = Boolean(media?.has_cached_transcript || Object.keys(job.word_counts).length > 0)
+  const hasTranscript = Boolean(
+    media?.has_cached_transcript || Object.keys(job.word_counts).length > 0
+  )
+
   const audioMode: 'htdemucs' | 'standard' | 'center' = settings?.vocal_only_mute
     ? 'htdemucs'
     : settings?.center_only_mute
       ? 'center'
       : 'standard'
+
+  const audioModeLabel =
+    audioMode === 'htdemucs'
+      ? 'HTDemucs Vocal-Only'
+      : audioMode === 'center'
+        ? 'Center-Only (5.1)'
+        : 'Standard FFmpeg'
 
   const setAudioMode = (mode: 'htdemucs' | 'standard' | 'center') => {
     if (mode === 'htdemucs') {
@@ -163,11 +195,101 @@ export function MuterPage({
     setSavingPreset(false)
   }
 
-  const canMute = Boolean(media && hasTranscript && (selectedWords.length > 0 || versionTracks.length > 0) && !job.busy)
+  const canMute = Boolean(
+    media && hasTranscript && (selectedWords.length > 0 || versionTracks.length > 0) && !job.busy
+  )
+
+  const currentMuteModeLabel =
+    MUTE_MODES.find((m) => m.value === (settings?.mute_mode || 'silence'))?.label || 'Silence'
+
+  // Focused empty-state landing screen when no movie is loaded
+  if (!media) {
+    return (
+      <div
+        className="h-full flex flex-col items-center justify-center p-8 overflow-y-auto"
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragActive(true)
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={handleDrop}
+      >
+        <div className="w-full max-w-2xl flex flex-col items-center gap-6">
+          <div
+            className={`relative w-full rounded-3xl border-2 border-dashed p-12 text-center flex flex-col items-center gap-5 transition duration-200 overflow-hidden ${
+              dragActive
+                ? 'border-[var(--accent)] bg-[var(--accent)]/10 scale-[1.01]'
+                : 'border-[var(--border-strong)] bg-[var(--bg-surface)] hover:border-[var(--accent)]/60'
+            }`}
+          >
+            <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-96 h-48 rounded-full bg-[var(--accent)]/12 blur-3xl" />
+
+            <div className="relative w-16 h-16 rounded-2xl bg-[var(--accent)]/15 border border-[var(--accent)]/25 text-[var(--accent)] flex items-center justify-center shadow-lg">
+              <Upload className="w-7 h-7" />
+            </div>
+
+            <div className="relative space-y-2 max-w-md">
+              <h1 className="text-2xl font-semibold tracking-tight">
+                Drop a movie or episode to clean
+              </h1>
+              <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+                100% local AI detection and vocal-only censoring for MKV, MP4, AVI, MOV, M4V, and TS files.
+              </p>
+            </div>
+
+            <div className="relative flex items-center gap-3 pt-1 flex-wrap justify-center">
+              <button
+                onClick={handleBrowseFiles}
+                className="flex items-center gap-2.5 h-11 px-6 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-lg shadow-[var(--accent)]/20 transition cursor-pointer"
+              >
+                <Film className="w-4 h-4" />
+                Browse Video
+              </button>
+              <button
+                onClick={handleBrowseFolder}
+                className="flex items-center gap-2.5 h-11 px-6 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+              >
+                <FolderPlus className="w-4 h-4" />
+                Scan Folder
+              </button>
+            </div>
+          </div>
+
+          {/* Subtle status summary bar */}
+          <div className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap text-[13px]">
+            <div className="flex items-center gap-5 flex-wrap text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-[var(--accent)]" />
+                <span className="text-[var(--text-primary)] font-medium">
+                  {settings?.whisper_model || 'base.en'}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#c084fc]" />
+                <span className="text-[var(--text-primary)] font-medium">{audioModeLabel}</span>
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <VolumeX className="w-4 h-4 text-[var(--success)]" />
+                <span className="text-[var(--text-primary)] font-medium">{currentMuteModeLabel}</span>
+              </span>
+            </div>
+
+            <button
+              onClick={onOpenVerify}
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+            >
+              <AudioWaveform className="w-4 h-4" />
+              Open Verify Studio
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
-      className="h-full flex flex-col gap-4 p-5 overflow-y-auto"
+      className="h-full overflow-y-auto"
       onDragOver={(e) => {
         e.preventDefault()
         setDragActive(true)
@@ -175,85 +297,69 @@ export function MuterPage({
       onDragLeave={() => setDragActive(false)}
       onDrop={handleDrop}
     >
-      {/* Compact Media Card / Dropzone */}
-      {!media ? (
+      <div className="max-w-[1440px] mx-auto w-full flex flex-col gap-5 p-6">
+        {/* Rich Top Media Banner */}
         <div
-          className={`rounded-2xl border-2 border-dashed transition p-7 flex flex-col items-center justify-center text-center gap-3 ${
+          className={`rounded-2xl border transition p-5 bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-4 ${
             dragActive
-              ? 'border-[var(--accent)] bg-[var(--accent)]/10'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#3b4252]'
+              ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30'
+              : 'border-[var(--border-subtle)]'
           }`}
         >
-          <div className="w-11 h-11 rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
-            <Upload className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold">Drop a movie or TV episode to get started</h2>
-            <p className="text-xs text-[var(--text-muted)] mt-1">
-              Supports MKV, MP4, AVI, MOV, M4V, TS · 100% local AI processing
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5 pt-1">
-            <button
-              onClick={handleBrowseFiles}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] transition cursor-pointer"
-            >
-              <Film className="w-3.5 h-3.5" />
-              Browse Video
-            </button>
-            <button
-              onClick={handleBrowseFolder}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] transition cursor-pointer"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-              Scan Folder
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div
-          className={`rounded-2xl border transition p-4 bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-4 ${
-            dragActive ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30' : 'border-[var(--border-subtle)]'
-          }`}
-        >
-          <div className="flex items-center gap-3.5 min-w-0 flex-1">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[var(--accent)]/25 to-[#7e22ce]/25 border border-white/10 flex items-center justify-center shrink-0">
-              <Film className="w-5 h-5 text-[var(--accent)]" />
+          <div className="flex items-center gap-4 min-w-0 flex-1">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[var(--accent)]/25 to-[#7e22ce]/30 border border-white/10 flex items-center justify-center shrink-0">
+              <Film className="w-6 h-6 text-[var(--accent)]" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm font-semibold truncate">{media.clean_title || media.filename}</h2>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-lg font-bold tracking-tight truncate">
+                  {media.clean_title || media.filename}
+                </h1>
                 {hasTranscript && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--success)]/15 text-[var(--success)]">
-                    <CheckCircle2 className="w-3 h-3" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--success)]/15 text-[var(--success)]">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
                     Transcript Ready
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-1 flex-wrap">
-                <span>{media.video_res}</span>
-                <span>·</span>
-                <span>{media.video_codec}</span>
-                <span>·</span>
-                <span>{media.duration_str}</span>
-                <span>·</span>
-                <span>{media.size_mb >= 1024 ? `${(media.size_mb / 1024).toFixed(2)} GB` : `${media.size_mb} MB`}</span>
+              <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mt-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                  {media.video_res}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                  {media.video_codec}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                  {media.duration_str}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                  {media.size_mb >= 1024
+                    ? `${(media.size_mb / 1024).toFixed(2)} GB`
+                    : `${media.size_mb} MB`}
+                </span>
+                {media.subtitle_streams.length > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                    <Subtitles className="w-3 h-3 text-[var(--accent)]" />
+                    {media.subtitle_streams.length} sub{media.subtitle_streams.length === 1 ? '' : 's'}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             {media.audio_tracks.length > 0 && (
               <select
                 value={selectedTrack}
                 onChange={(e) => onSelectTrack(Number(e.target.value))}
                 disabled={job.busy}
-                className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
+                className="h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-[13px] max-w-[300px]"
                 title="Select audio track to analyze and clean"
               >
                 {media.audio_tracks.map((t) => (
                   <option key={t.audio_index} value={t.audio_index}>
-                    Track {t.audio_index}: {t.language || t.lang_code || 'Unknown'} · {t.codec || ''} {t.channels_desc || ''}
+                    Track {t.audio_index}: {t.language || t.lang_code || 'Unknown'} · {t.codec || ''}{' '}
+                    {t.channels_desc || ''}
                     {t.is_default ? ' (Default)' : ''}
                   </option>
                 ))}
@@ -262,407 +368,475 @@ export function MuterPage({
             <button
               onClick={handleBrowseFiles}
               disabled={job.busy}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] disabled:opacity-40 cursor-pointer"
+              className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
             >
               Change
             </button>
             <button
               onClick={handleBrowseFolder}
               disabled={job.busy}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] disabled:opacity-40 cursor-pointer"
+              className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
             >
               + Folder
             </button>
           </div>
         </div>
-      )}
 
-      {/* Main 2-Column Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 flex-1 min-h-0">
-        {/* Left: Audio Mode + Word Selection */}
-        <div className="xl:col-span-7 flex flex-col gap-4">
-          {/* Audio Engine Mode */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Audio Censor Engine
-              </h3>
-              <span className="text-[11px] text-[var(--text-muted)]">
-                Effect:{' '}
-                <span className="text-white font-medium capitalize">
-                  {(settings?.mute_mode || 'silence').replace('_', ' ')}
-                </span>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <button
-                onClick={() => setAudioMode('htdemucs')}
-                disabled={job.busy}
-                className={`rounded-xl border p-3 text-left transition cursor-pointer ${
-                  audioMode === 'htdemucs'
-                    ? 'border-[#a855f7] bg-[#a855f7]/12'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:border-[#3b4252]'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <Sparkles className="w-3.5 h-3.5 text-[#c084fc]" />
-                  HTDemucs AI
+        {/* Balanced 2-Column Workspace */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Column */}
+          <div className="lg:col-span-7 flex flex-col gap-5">
+            {/* Target Words & Presets */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-sm font-semibold">Target Words & Presets</h2>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--accent)]/15 text-[var(--accent)] tabular-nums">
+                    {selectedWords.length} selected
+                    {hasTranscript ? ` · ${totalSelectedHits} hits` : ''}
+                  </span>
                 </div>
-                <p className="text-[10.5px] text-[var(--text-muted)] mt-1 leading-snug">
-                  Vocal-only mute; preserves music & FX
-                </p>
-              </button>
 
-              <button
-                onClick={() => setAudioMode('standard')}
-                disabled={job.busy}
-                className={`rounded-xl border p-3 text-left transition cursor-pointer ${
-                  audioMode === 'standard'
-                    ? 'border-[var(--accent)] bg-[var(--accent)]/12'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:border-[#3b4252]'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <VolumeX className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  Standard FFmpeg
-                </div>
-                <p className="text-[10.5px] text-[var(--text-muted)] mt-1 leading-snug">
-                  Fast full-channel mute/bleep/muffle
-                </p>
-              </button>
-
-              <button
-                onClick={() => setAudioMode('center')}
-                disabled={job.busy}
-                className={`rounded-xl border p-3 text-left transition cursor-pointer ${
-                  audioMode === 'center'
-                    ? 'border-[var(--success)] bg-[var(--success)]/12'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:border-[#3b4252]'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <Volume2 className="w-3.5 h-3.5 text-[var(--success)]" />
-                  Center-Only (5.1)
-                </div>
-                <p className="text-[10.5px] text-[var(--text-muted)] mt-1 leading-snug">
-                  Mutes FC dialogue channel on surround
-                </p>
-              </button>
-            </div>
-
-            {audioMode === 'htdemucs' && !health?.htdemucs?.available && (
-              <p className="text-[11px] text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded-lg px-3 py-2">
-                HTDemucs runtime is not installed yet — install it in Settings → AI & Runtimes, or runs will fall back to Standard FFmpeg.
-              </p>
-            )}
-          </div>
-
-          {/* Preset & Word Selection */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3 flex-1">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Target Words & Presets
-                </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent)]/15 text-[var(--accent)] tabular-nums">
-                  {selectedWords.length} selected{hasTranscript ? ` · ${totalSelectedHits} hits` : ''}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <select
-                  value={activePreset}
-                  onChange={(e) => onSelectPreset(e.target.value)}
-                  className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2.5 py-1 text-xs focus:outline-none focus:border-[var(--accent)]"
-                >
-                  {Object.keys(presets).map((name) => (
-                    <option key={name} value={name}>
-                      Preset: {name}
-                    </option>
-                  ))}
-                  <option value="Custom">Custom Selection</option>
-                </select>
-                <button
-                  onClick={() => onSetWords(allWords)}
-                  className="px-2 py-1 rounded-lg text-[11px] bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] cursor-pointer"
-                >
-                  All
-                </button>
-                <button
-                  onClick={() => onSetWords([])}
-                  className="px-2 py-1 rounded-lg text-[11px] bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] cursor-pointer"
-                >
-                  Clear
-                </button>
-                <button
-                  onClick={() => setSavingPreset((s) => !s)}
-                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] text-[var(--text-muted)] hover:text-white cursor-pointer"
-                  title="Save current word list as preset"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {savingPreset && (
-              <div className="flex items-center gap-2">
-                <input
-                  value={newPresetName}
-                  onChange={(e) => setNewPresetName(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && confirmSavePreset()}
-                  placeholder="Preset name (e.g. Family Night)..."
-                  className="flex-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
-                />
-                <button
-                  onClick={confirmSavePreset}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white cursor-pointer"
-                >
-                  Save
-                </button>
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto pr-1">
-              {allWords.map((word) => {
-                const active = selectedWords.includes(word)
-                const cnt = wordCounts[word] ?? 0
-                return (
+                <div className="flex items-center gap-1.5">
                   <button
-                    key={word}
-                    onClick={() => onToggleWord(word)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
-                      active
-                        ? 'bg-[var(--accent)]/20 border-[var(--accent)] text-white'
-                        : 'bg-[var(--bg-elevated)]/60 border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white hover:border-[#3b4252]'
-                    }`}
+                    onClick={() => onSetWords(allWords)}
+                    className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
-                    <span>{word}</span>
-                    {hasTranscript && (
-                      <span
-                        className={`text-[10px] px-1 rounded tabular-nums ${
-                          cnt > 0
-                            ? active
-                              ? 'bg-[var(--accent)] text-white'
-                              : 'bg-white/10 text-white'
-                            : 'opacity-40'
+                    Select All
+                  </button>
+                  <button
+                    onClick={() => onSetWords([])}
+                    className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                  <button
+                    onClick={() => setSavingPreset((s) => !s)}
+                    className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 cursor-pointer"
+                    title="Save current word list as preset"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Save Preset
+                  </button>
+                </div>
+              </div>
+
+              {/* Preset quick-pills + search filter */}
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {Object.keys(presets).map((name) => {
+                    const active = activePreset === name
+                    return (
+                      <button
+                        key={name}
+                        onClick={() => onSelectPreset(name)}
+                        className={`h-8 px-3 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                          active
+                            ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                            : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                         }`}
                       >
-                        {cnt}
-                      </span>
-                    )}
+                        {name}
+                      </button>
+                    )
+                  })}
+                  {activePreset === 'Custom' && (
+                    <span className="h-8 px-3 inline-flex items-center rounded-lg text-xs font-semibold bg-[#a855f7]/20 border border-[#a855f7]/50 text-[#d8b4fe]">
+                      Custom
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={wordFilter}
+                    onChange={(e) => setWordFilter(e.target.value)}
+                    placeholder="Filter words..."
+                    className="h-8 w-full rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] pl-8 pr-3 text-xs"
+                  />
+                </div>
+              </div>
+
+              {savingPreset && (
+                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-elevated)]/70 border border-[var(--border-subtle)]">
+                  <input
+                    type="text"
+                    value={newPresetName}
+                    onChange={(e) => setNewPresetName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && confirmSavePreset()}
+                    placeholder="New preset name (e.g. Family Night)..."
+                    className="flex-1 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 text-sm"
+                  />
+                  <button
+                    onClick={confirmSavePreset}
+                    className="h-9 px-4 rounded-lg text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+                  >
+                    Save
                   </button>
-                )
-              })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2 max-h-64 overflow-y-auto pr-1">
+                {visibleWords.length === 0 ? (
+                  <p className="text-sm text-[var(--text-muted)] italic py-4">
+                    No words match "{wordFilter}".
+                  </p>
+                ) : (
+                  visibleWords.map((word) => {
+                    const active = selectedWords.includes(word)
+                    const cnt = wordCounts[word] ?? 0
+                    const zeroInMovie = hasTranscript && cnt === 0
+                    return (
+                      <button
+                        key={word}
+                        onClick={() => onToggleWord(word)}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[13px] font-medium border transition cursor-pointer ${
+                          active
+                            ? 'bg-[var(--accent)]/20 border-[var(--accent)] text-white'
+                            : zeroInMovie
+                              ? 'bg-[var(--bg-elevated)]/30 border-[var(--border-subtle)]/70 text-[var(--text-muted)]/60 hover:text-[var(--text-secondary)]'
+                              : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-white'
+                        }`}
+                      >
+                        <span>{word}</span>
+                        {hasTranscript && (
+                          <span
+                            className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums leading-none ${
+                              cnt > 0
+                                ? active
+                                  ? 'bg-[var(--accent)] text-white'
+                                  : 'bg-white/12 text-white'
+                                : 'bg-white/5 text-[var(--text-muted)]/60'
+                            }`}
+                          >
+                            {cnt}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+
+              {/* Multi-Version Output Tracks */}
+              <div className="pt-3.5 border-t border-[var(--border-subtle)] flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] mr-1">
+                  <Layers className="w-4 h-4" />
+                  Multi-version tracks:
+                </span>
+                {Object.keys(presets).map((name) => {
+                  const on = versionTracks.includes(name)
+                  return (
+                    <button
+                      key={name}
+                      onClick={() => onToggleVersionTrack(name)}
+                      className={`px-3 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                        on
+                          ? 'border-[var(--success)] bg-[var(--success)]/15 text-[var(--success)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-[var(--text-muted)] hover:text-white'
+                      }`}
+                    >
+                      {on ? '✓ ' : ''}
+                      {name}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
 
-            {/* Multi-Version Output Tracks */}
-            <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] mr-1">
-                <Layers className="w-3.5 h-3.5" />
-                Multi-version tracks:
-              </span>
-              {Object.keys(presets).map((name) => {
-                const on = versionTracks.includes(name)
-                return (
-                  <button
-                    key={name}
-                    onClick={() => onToggleVersionTrack(name)}
-                    className={`px-2 py-0.5 rounded-md text-[11px] border transition cursor-pointer ${
-                      on
-                        ? 'border-[#30d158] bg-[#30d158]/15 text-[#30d158] font-medium'
-                        : 'border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white'
-                    }`}
+            {/* Audio Censor Engine + Quick Effect Picker */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <h2 className="text-sm font-semibold">Audio Censor Engine</h2>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[var(--text-muted)]">Censor effect:</span>
+                  <select
+                    value={settings?.mute_mode || 'silence'}
+                    onChange={(e) => onUpdateSetting({ mute_mode: e.target.value })}
+                    disabled={job.busy}
+                    className="h-9 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-[13px]"
                   >
-                    {on ? '✓ ' : ''}{name}
-                  </button>
-                )
-              })}
+                    {MUTE_MODES.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button
+                  onClick={() => setAudioMode('htdemucs')}
+                  disabled={job.busy}
+                  className={`rounded-xl border p-4 text-left transition cursor-pointer ${
+                    audioMode === 'htdemucs'
+                      ? 'border-[#a855f7] bg-[#a855f7]/12 shadow-sm'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Sparkles className="w-4 h-4 text-[#c084fc]" />
+                    HTDemucs AI
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
+                    Vocal-only muting; keeps music and sound effects intact.
+                  </p>
+                </button>
+
+                <button
+                  onClick={() => setAudioMode('standard')}
+                  disabled={job.busy}
+                  className={`rounded-xl border p-4 text-left transition cursor-pointer ${
+                    audioMode === 'standard'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/12 shadow-sm'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <VolumeX className="w-4 h-4 text-[var(--accent)]" />
+                    Standard FFmpeg
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
+                    Fast full-channel mute, bleep, chime, or muffle.
+                  </p>
+                </button>
+
+                <button
+                  onClick={() => setAudioMode('center')}
+                  disabled={job.busy}
+                  className={`rounded-xl border p-4 text-left transition cursor-pointer ${
+                    audioMode === 'center'
+                      ? 'border-[var(--success)] bg-[var(--success)]/12 shadow-sm'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Volume2 className="w-4 h-4 text-[var(--success)]" />
+                    Center-Only (5.1)
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
+                    Mutes only the FC dialogue channel on surround audio.
+                  </p>
+                </button>
+              </div>
+
+              {audioMode === 'htdemucs' && !health?.htdemucs?.available && (
+                <p className="text-xs text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded-xl px-4 py-2.5 leading-relaxed">
+                  HTDemucs runtime is not installed yet — install it in Settings → AI & Runtimes, or runs will fall back to Standard FFmpeg.
+                </p>
+              )}
             </div>
           </div>
-        </div>
 
-        {/* Right: Pipeline Action + Queue */}
-        <div className="xl:col-span-5 flex flex-col gap-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Pipeline Control
-              </h3>
-              <span className="text-xs font-medium text-[var(--accent)] tabular-nums">
-                {job.busy ? `${job.progress}%` : hasTranscript ? 'Ready to Mute' : 'Idle'}
-              </span>
-            </div>
+          {/* Right Column */}
+          <div className="lg:col-span-5 flex flex-col gap-5">
+            {/* Pipeline & Run Card */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold">Pipeline & Run</h2>
+                <span className="text-xs font-semibold text-[var(--accent)] tabular-nums">
+                  {job.busy ? `${job.progress}%` : hasTranscript ? 'Ready to Mute' : 'Ready'}
+                </span>
+              </div>
 
-            {/* 4-Step Pipeline Pill */}
-            <div className="grid grid-cols-4 gap-1.5">
-              {STEPS.map((s) => {
-                const done = (!job.busy && hasTranscript && s.id <= 2) || job.step > s.id || (!job.busy && Boolean(job.output_file))
-                const active = job.busy && job.step === s.id
-                return (
+              {/* 4-Step Horizontal Stepper */}
+              <div className="grid grid-cols-4 gap-2">
+                {STEPS.map((s) => {
+                  const done =
+                    (!job.busy && hasTranscript && s.id <= 2) ||
+                    job.step > s.id ||
+                    (!job.busy && Boolean(job.output_file))
+                  const active = job.busy && job.step === s.id
+                  return (
+                    <div key={s.id} className="flex flex-col items-center gap-1.5 text-center">
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border transition ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/30'
+                            : done
+                              ? 'border-[var(--success)] bg-[var(--success)]/15 text-[var(--success)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {done && !active ? <Check className="w-4 h-4" /> : s.id}
+                      </div>
+                      <span
+                        className={`text-[11.5px] font-medium ${
+                          active || done ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {s.label}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Progress Bar */}
+              <div className="space-y-2">
+                <div className="h-3 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                   <div
-                    key={s.id}
-                    className={`rounded-lg px-2 py-1.5 text-center border text-[10.5px] font-medium transition ${
-                      active
-                        ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-white'
-                        : done
-                          ? 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-[var(--text-muted)]'
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      job.busy
+                        ? 'bg-[var(--accent)]'
+                        : job.output_file
+                          ? 'bg-[var(--success)]'
+                          : 'bg-[var(--accent)]/35'
                     }`}
+                    style={{ width: `${job.busy ? Math.max(3, job.progress) : job.progress}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                  <span className="truncate">{job.status_text}</span>
+                  <span className="tabular-nums shrink-0 ml-2 font-medium">{job.eta_label}</span>
+                </div>
+              </div>
+
+              {/* Primary & Secondary Actions */}
+              <div className="flex flex-col gap-2.5">
+                {job.busy ? (
+                  <button
+                    onClick={onCancel}
+                    className="w-full h-12 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-[var(--danger)] text-white hover:brightness-110 transition cursor-pointer"
                   >
-                    {s.id}. {s.label}
+                    <Square className="w-4 h-4 fill-current" />
+                    Cancel Active Job
+                  </button>
+                ) : (
+                  <>
+                    {!hasTranscript ? (
+                      <button
+                        disabled={!media}
+                        onClick={() => onAnalyze(false)}
+                        className="w-full h-12 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-lg shadow-[var(--accent)]/20 disabled:opacity-40 transition cursor-pointer"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        Analyze Movie (Whisper AI)
+                      </button>
+                    ) : (
+                      <button
+                        disabled={!canMute}
+                        onClick={onMute}
+                        className="w-full h-12 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 shadow-lg shadow-[var(--success)]/15 disabled:opacity-40 transition cursor-pointer"
+                      >
+                        <ShieldCheck className="w-4 h-4" />
+                        {versionTracks.length > 0
+                          ? `Mute Movie (${versionTracks.length} Editions)`
+                          : `Mute Movie (${totalSelectedHits} Hits)`}
+                      </button>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        disabled={!media}
+                        onClick={() => onAnalyze(true)}
+                        className="h-10 flex items-center justify-center gap-2 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        Re-Analyze
+                      </button>
+                      <button
+                        onClick={onOpenVerify}
+                        className="h-10 flex items-center justify-center gap-2 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        <AudioWaveform className="w-4 h-4 text-[var(--accent)]" />
+                        Verify Studio
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {job.output_file && !job.busy && (
+                <div className="rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 p-4 space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[var(--success)]">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Clean file ready!
                   </div>
-                )
-              })}
-            </div>
-
-            {/* Progress Bar */}
-            <div className="space-y-1.5">
-              <div className="h-2.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    job.busy ? 'bg-[var(--accent)]' : job.output_file ? 'bg-[var(--success)]' : 'bg-[var(--accent)]/40'
-                  }`}
-                  style={{ width: `${job.busy ? Math.max(2, job.progress) : job.progress}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                <span className="truncate">{job.status_text}</span>
-                <span className="tabular-nums shrink-0 ml-2">{job.eta_label}</span>
-              </div>
-            </div>
-
-            {/* Primary Actions */}
-            <div className="flex flex-col gap-2">
-              {job.busy ? (
-                <button
-                  onClick={onCancel}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold bg-[var(--danger)] text-white hover:brightness-110 transition cursor-pointer"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  Cancel Active Job
-                </button>
-              ) : (
-                <>
-                  {!hasTranscript ? (
+                  <div
+                    className="text-xs text-[var(--text-secondary)] truncate"
+                    title={job.output_file}
+                  >
+                    {basename(job.output_file)}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
-                      disabled={!media}
-                      onClick={() => onAnalyze(false)}
-                      className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 transition cursor-pointer"
+                      onClick={() => nativeOpenPath(job.output_file)}
+                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold bg-[var(--success)] text-black cursor-pointer"
                     >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      Analyze Movie (Whisper AI)
+                      <Play className="w-3.5 h-3.5" /> Play
                     </button>
-                  ) : (
                     <button
-                      disabled={!canMute}
-                      onClick={onMute}
-                      className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-40 transition cursor-pointer"
+                      onClick={() => nativeReveal(job.output_file)}
+                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium bg-black/30 hover:bg-black/50 text-white cursor-pointer"
                     >
-                      <ShieldCheck className="w-4 h-4" />
-                      {versionTracks.length > 0
-                        ? `Mute Movie (${versionTracks.length} Editions)`
-                        : `Mute Movie (${totalSelectedHits} Hits)`}
-                    </button>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      disabled={!media}
-                      onClick={() => onAnalyze(true)}
-                      className="flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] disabled:opacity-40 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Re-Analyze
+                      <FolderOpen className="w-3.5 h-3.5" /> Reveal in Explorer
                     </button>
                     <button
                       onClick={onOpenVerify}
-                      className="flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] cursor-pointer"
+                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium bg-black/30 hover:bg-black/50 text-white cursor-pointer"
                     >
-                      <AudioWaveform className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      Verify Studio
+                      <AudioWaveform className="w-3.5 h-3.5" /> Verify
                     </button>
                   </div>
-                </>
+                </div>
+              )}
+
+              {job.busy && job.batch_total > 1 && (
+                <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
+                  Batch file {job.batch_index} of {job.batch_total}
+                </div>
               )}
             </div>
 
-            {job.output_file && !job.busy && (
-              <div className="rounded-xl border border-[var(--success)]/35 bg-[var(--success)]/10 p-3 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--success)]">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Clean file ready!
-                </div>
-                <div className="text-[11px] text-[#d6d9e0] truncate" title={job.output_file}>
-                  {basename(job.output_file)}
-                </div>
-                <div className="flex items-center gap-2">
+            {/* Batch Queue Card */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold">Batch Queue ({queue.length})</h2>
+                {queue.length > 0 && (
                   <button
-                    onClick={() => nativeOpenPath(job.output_file)}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--success)] text-black cursor-pointer"
+                    onClick={onClearQueue}
+                    className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                   >
-                    <Play className="w-3 h-3" /> Play
+                    Clear All
                   </button>
-                  <button
-                    onClick={() => nativeReveal(job.output_file)}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-black/30 hover:bg-black/50 text-white cursor-pointer"
-                  >
-                    <FolderOpen className="w-3 h-3" /> Reveal
-                  </button>
+                )}
+              </div>
+
+              {queue.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-2">
+                  Drop multiple videos or click <span className="text-[var(--text-secondary)]">+ Folder</span> to queue a batch.
+                </p>
+              ) : (
+                <div className="space-y-1.5 overflow-y-auto max-h-56 pr-1">
+                  {queue.map((p) => (
+                    <div
+                      key={p}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-elevated)]/70 border border-[var(--border-subtle)]/60 text-[13px]"
+                    >
+                      <button
+                        onClick={() => onLoadMovie(p)}
+                        className="truncate text-left flex-1 hover:text-[var(--accent)] cursor-pointer"
+                        title={p}
+                      >
+                        {basename(p)}
+                      </button>
+                      <button
+                        onClick={() => onRemoveQueueItem(p)}
+                        className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                        title="Remove from queue"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            )}
-
-            {job.busy && job.batch_total > 1 && (
-              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-                Batch file {job.batch_index} of {job.batch_total}
-              </div>
-            )}
-          </div>
-
-          {/* Batch Queue */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex-1 flex flex-col gap-2.5 min-h-[140px]">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Batch Queue ({queue.length})
-              </h3>
-              {queue.length > 0 && (
-                <button
-                  onClick={onClearQueue}
-                  className="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                >
-                  Clear
-                </button>
               )}
             </div>
-            {queue.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)] italic py-4 text-center">
-                Drop multiple videos or scan a folder to queue a batch.
-              </p>
-            ) : (
-              <div className="space-y-1.5 overflow-y-auto max-h-48">
-                {queue.map((p) => (
-                  <div
-                    key={p}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)]/60 text-xs"
-                  >
-                    <button
-                      onClick={() => onLoadMovie(p)}
-                      className="truncate text-left flex-1 hover:text-[var(--accent)] cursor-pointer"
-                      title={p}
-                    >
-                      {basename(p)}
-                    </button>
-                    <button
-                      onClick={() => onRemoveQueueItem(p)}
-                      className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </div>
