@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { ChevronDown, ChevronUp, Copy, Terminal, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, Copy, Maximize2, Minimize2, Terminal, Trash2 } from 'lucide-react'
 
 interface LogDrawerProps {
   logs: string[]
@@ -10,58 +10,126 @@ interface LogDrawerProps {
   statusText: string
 }
 
+type LogFilter = 'all' | 'hits' | 'issues'
+
 export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: LogDrawerProps) {
   const endRef = useRef<HTMLDivElement>(null)
+  const [tall, setTall] = useState(false)
+  const [filter, setFilter] = useState<LogFilter>('all')
+
+  const filteredLogs = useMemo(() => {
+    if (filter === 'all') return logs
+    if (filter === 'hits') {
+      return logs.filter(
+        (l) =>
+          l.startsWith('FOUND:') ||
+          l.startsWith('FUZZY MATCH:') ||
+          l.startsWith('SUBTITLE CROSS-CHECK HIT:')
+      )
+    }
+    return logs.filter(
+      (l) =>
+        l.startsWith('ERROR') ||
+        l.startsWith('WARNING') ||
+        l.includes('FAILED') ||
+        l.includes('Traceback')
+    )
+  }, [logs, filter])
+
+  const issueCount = useMemo(
+    () =>
+      logs.filter(
+        (l) =>
+          l.startsWith('ERROR') ||
+          l.startsWith('WARNING') ||
+          l.includes('FAILED') ||
+          l.includes('Traceback')
+      ).length,
+    [logs]
+  )
 
   useEffect(() => {
     if (open) {
       endRef.current?.scrollIntoView({ behavior: 'auto' })
     }
-  }, [logs.length, open])
+  }, [filteredLogs.length, open])
 
   const copyLogs = () => {
-    navigator.clipboard?.writeText(logs.join('\n')).catch(() => {})
+    navigator.clipboard?.writeText(filteredLogs.join('\n')).catch(() => {})
   }
 
   return (
     <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0">
-      <div className="flex items-center justify-between px-4 h-9 select-none">
+      <div className="flex items-center justify-between px-5 h-10 select-none gap-3">
         <button
           onClick={onToggle}
-          className="flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
+          className="flex items-center gap-2.5 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer min-w-0"
         >
-          <Terminal className="w-3.5 h-3.5 text-[var(--accent)]" />
-          <span className="font-medium text-[var(--text-primary)]">Console Log</span>
-          <span className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[10px] tabular-nums">
+          <Terminal className="w-4 h-4 text-[var(--accent)] shrink-0" />
+          <span className="font-semibold text-[var(--text-primary)]">Console Log</span>
+          <span className="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[11px] font-medium tabular-nums">
             {logs.length}
           </span>
+          {issueCount > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-[var(--warning)]/15 text-[var(--warning)] text-[11px] font-medium tabular-nums">
+              {issueCount} {issueCount === 1 ? 'issue' : 'issues'}
+            </span>
+          )}
           {busy && (
-            <span className="flex items-center gap-1.5 text-[11px] text-[var(--accent)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
-              {statusText}
+            <span className="flex items-center gap-1.5 text-xs text-[var(--accent)] truncate">
+              <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-pulse shrink-0" />
+              <span className="truncate">{statusText}</span>
             </span>
           )}
           {!open && logs.length > 0 && !busy && (
-            <span className="text-[11px] truncate max-w-[420px] opacity-75">
+            <span className="text-xs truncate max-w-[460px] opacity-75">
               {logs[logs.length - 1]}
             </span>
           )}
         </button>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5 shrink-0">
           {open && (
             <>
+              <div className="inline-flex items-center rounded-lg bg-[var(--bg-elevated)] p-0.5 border border-[var(--border-subtle)] mr-1.5">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['hits', 'Hits'],
+                    ['issues', 'Errors/Warn'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setFilter(id)}
+                    className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                      filter === id
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => setTall((t) => !t)}
+                title={tall ? 'Compact height' : 'Tall height'}
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
+              >
+                {tall ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
               <button
                 onClick={copyLogs}
-                title="Copy logs"
-                className="p-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
+                title="Copy visible logs"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={onClear}
                 title="Clear log buffer"
-                className="p-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -70,7 +138,7 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
           <button
             onClick={onToggle}
             title={open ? 'Collapse log' : 'Expand log'}
-            className="p-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
           >
             {open ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
           </button>
@@ -78,11 +146,17 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
       </div>
 
       {open && (
-        <div className="h-44 overflow-y-auto px-4 pb-3 font-mono text-[11.5px] leading-relaxed border-t border-[var(--border-subtle)]/70 bg-[#0b0c0f]">
-          {logs.length === 0 ? (
-            <p className="text-[var(--text-muted)] py-4 italic">No log output yet.</p>
+        <div
+          className={`${
+            tall ? 'h-80' : 'h-48'
+          } transition-[height] duration-200 overflow-y-auto px-5 py-2.5 font-mono text-xs leading-relaxed border-t border-[var(--border-subtle)]/80 bg-[#090a0e]`}
+        >
+          {filteredLogs.length === 0 ? (
+            <p className="text-[var(--text-muted)] py-5 italic text-center">
+              {logs.length === 0 ? 'No log output yet.' : 'No lines match this filter.'}
+            </p>
           ) : (
-            logs.map((line, i) => {
+            filteredLogs.map((line, i) => {
               const color =
                 line.startsWith('ERROR') || line.includes('FAILED') || line.includes('Traceback')
                   ? 'text-[#ff6961]'
@@ -90,7 +164,9 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
                     ? 'text-[#ffd60a]'
                     : line.startsWith('Success!') || line.startsWith('PASS:')
                       ? 'text-[#30d158]'
-                      : line.startsWith('FOUND:') || line.startsWith('FUZZY MATCH:')
+                      : line.startsWith('FOUND:') ||
+                          line.startsWith('FUZZY MATCH:') ||
+                          line.startsWith('SUBTITLE CROSS-CHECK HIT:')
                         ? 'text-[#64d2ff]'
                         : 'text-[#c7ccd6]'
               return (
