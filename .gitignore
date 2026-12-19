@@ -35,6 +35,8 @@ tests/*.png
 *.wmv
 *.m4v
 *.ts
+!frontend/*.ts
+!frontend/**/*.ts
 *.wav
 *.m4a
 *.ac3

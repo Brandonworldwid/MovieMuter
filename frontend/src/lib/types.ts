@@ -1,0 +1,208 @@
+export interface AudioTrack {
+  audio_index: number
+  stream_index?: number
+  codec?: string
+  lang_code?: string
+  language?: string
+  title?: string
+  channels?: number
+  channels_desc?: string
+  channel_layout?: string
+  is_default?: boolean
+  display?: string
+}
+
+export interface SubtitleStream {
+  index: number
+  codec_name?: string
+  lang_code?: string
+  language?: string
+  title?: string
+  is_text?: boolean
+}
+
+export interface MediaProbe {
+  path: string
+  filename: string
+  clean_title: string
+  movie_id: string
+  video_res: string
+  video_codec: string
+  duration_sec: number
+  duration_str: string
+  size_mb: number
+  audio_tracks: AudioTrack[]
+  recommended_track: number
+  subtitle_streams: SubtitleStream[]
+  has_cached_transcript: boolean
+  cached_word_counts: Record<string, number>
+}
+
+export interface MuteHit {
+  word: string
+  start: number
+  end: number
+}
+
+export interface JobState {
+  busy: boolean
+  job_type: string
+  current_movie: string
+  progress: number
+  step: number
+  status_text: string
+  eta_label: string
+  word_counts: Record<string, number>
+  detected_mutes: MuteHit[]
+  output_file: string
+  prompt_redo: number
+  batch_index: number
+  batch_total: number
+  last_error: string
+  logs: string[]
+  watch_pending: number
+}
+
+export interface HealthInfo {
+  version: string
+  ffmpeg: {
+    ffmpeg?: boolean
+    ffprobe?: boolean
+    ffplay?: boolean
+    ffmpeg_path?: string
+    version?: string
+  } | boolean
+  cuda_installed: boolean
+  htdemucs: {
+    available: boolean
+    has_cuda?: boolean
+    gpu_name?: string
+    python_path?: string
+    cache_dir?: string
+    base_model_path?: string
+    ft_vocals_model_path?: string
+  }
+  busy: boolean
+}
+
+export interface RuntimeStatus {
+  cuda_installed: boolean
+  cuda_dir: string
+  htdemucs: HealthInfo['htdemucs']
+  whisper_models: { id: string; path: string; size_mb: number }[]
+  hf_cache_dirs: string[]
+}
+
+export interface SettingsMap {
+  [key: string]: any
+  filter_words: string[]
+  clean_words: string[]
+  dreamclean_words: string[]
+  custom_presets: Record<string, string[]>
+  whisper_model: string
+  model_cache_dir: string
+  htdemucs_cache_dir: string
+  demucs_python_path: string
+  initial_prompt: string
+  fuzzy_matching: boolean
+  fuzzy_threshold: number
+  language: string
+  speech_capture_mode: string
+  dialogue_boost: boolean
+  vocal_separation: boolean
+  vocal_only_mute: boolean
+  center_only_mute: boolean
+  fast_htdemucs_gate: boolean
+  mute_mode: string
+  use_bleep: boolean
+  bleep_style: string
+  custom_bleep_wav: string
+  use_nvenc: boolean
+  enable_verification: boolean
+  auto_censor_subtitles: boolean
+  hybrid_subtitle_crosscheck: boolean
+  export_edl_report: boolean
+  allowlist_enabled: boolean
+  allowlist_phrases: string[]
+  start_padding: number
+  end_padding: number
+  fade_duration: number
+  audio_backup_enabled: boolean
+  audio_backup_dir: string
+  keep_other_audio_tracks: boolean
+  keep_original_selected_track: boolean
+  keep_subtitles: boolean
+  watch_folder: string
+  watch_folder_enabled: boolean
+  plex_url: string
+  plex_token: string
+  jellyfin_url: string
+  jellyfin_api_key: string
+  discord_webhook: string
+  log_format: string
+  view_mode: string
+  theme: string
+  wizard_completed: boolean
+}
+
+export interface UpdateInfo {
+  current_version: string
+  latest_version: string
+  update_available: boolean
+  release_date?: string
+  notes?: string
+  improvements?: string[]
+  bug_fixes?: string[]
+  download_url?: string
+  release_url?: string
+  sha256?: string
+  error?: string
+}
+
+export interface VerifyQueueItem {
+  movie: string
+  output_file: string
+  mutes: MuteHit[]
+  edition: string
+  approved: boolean
+  timestamp: string
+}
+
+export interface TranscriptMatch {
+  word: string
+  start: number
+  end: number
+  context: string
+}
+
+export interface RenamerSearchResult {
+  id: string | number
+  name: string
+  year?: string
+  poster?: string
+}
+
+export interface AlignPreviewRow {
+  index: number
+  orig_start: string
+  orig_end: string
+  new_start: string
+  new_end: string
+  text: string
+}
+
+declare global {
+  interface Window {
+    pywebview?: {
+      api: {
+        get_auth_token: () => Promise<string>
+        pick_files: (title?: string, fileTypes?: string[], allowMultiple?: boolean) => Promise<string[]>
+        pick_folder: (title?: string) => Promise<string>
+        pick_save_file: (defaultName?: string, fileTypes?: string[]) => Promise<string>
+        reveal_in_explorer: (path: string) => Promise<boolean>
+        open_path: (path: string) => Promise<boolean>
+        open_url: (url: string) => Promise<boolean>
+      }
+    }
+  }
+}
