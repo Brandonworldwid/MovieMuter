@@ -1,31 +1,23 @@
 {
-    "version": "3.3.0",
-    "release_date": "2026-12-18",
-    "notes": "Major speed, accuracy, stability, and hardening release: 24x faster GPU-batched Whisper, single-pass multi-version HTDemucs stem reuse, 60x faster clip-only Step 4 verification, async Verify Mutes playback, complete QThread/pipeline hardening, and security polish",
+    "version": "4.0.0",
+    "release_date": "2026-12-19",
+    "notes": "Complete desktop UI rewrite: replaced PyQt5 with a fast, modern React + TypeScript + Tailwind + Wavesurfer.js frontend powered by a local FastAPI backend and pywebview (Edge WebView2) — dramatically smaller installer, zero Qt5 crashes, interactive draggable waveform Verify Studio, full-movie transcript search, 1-click Smart Renamer undo, headless --server mode, and MIT License",
     "improvements": [
-        "Switched CUDA Whisper transcription (step2_transcribe.py & subtitle_worker.py) to BatchedInferencePipeline (batch_size=16 with automatic VRAM OOM fallback), cutting large-v3 movie transcription from ~2 hours down to ~5 minutes",
-        "Added real live Whisper progress lines (percentage, timestamp, word count, elapsed & ETA) in the console log and disabled aggressive hotword over-biasing on turbo/compact models and everyday homophones",
-        "Added 350 Hz low-pass vocal muffling support inside HTDemucs vocal-only mode, plus Soft Chime and Custom .WAV audio effect support on the standard FFmpeg mute path",
-        "Honor allowlist_phrases in both 1-Click Auto-Censored Subtitles and Step 4 Verification so phrases like 'God bless' and 'cockpit' are preserved consistently across audio, subtitles, and verification",
-        "Refactored HTDemucs multi-version vocal muting (demucs_worker.py) to run GPU stem separation ONCE per window and blend per-version mute envelopes in <1 ms CPU (~2x faster multi-version renders)",
-        "Added fast clip-only Step 4 Verification in main_muter.py that extracts and verifies only padded mute windows instead of re-transcribing the entire 2-hour movie (~60x faster verification)",
-        "Made Verify Mutes audio clip extraction asynchronous via ClipExtractWorker (zero UI freeze on NAS/USB drives) and silenced ffplay stdout/stderr spam",
-        "Eliminated redundant ffprobe subtitle probes in step3_mute.py (reusing pre_probed_media) and consolidated 5 duplicate settings.json reads in open_settings() into a single UTF-8 read",
-        "Exported full Word Summary tables and Edition/Preset metadata into _CleanReport.md alongside .edl files",
-        "Upgraded 1-Click HTDemucs Installer (DemucsInstallThread) to prefer Python 3.12/3.11/3.10 for CUDA wheels and support immediate cooperative cancellation",
-        "Hardened Plex/Jellyfin refresh (X-Plex-Token sent strictly in HTTP header + automatic http:// normalization), added post-redirect host validation to update_checker.py, added safe timeouts to utility FFmpeg calls, formatted [PROMPT_REDO] cleanly in the GUI log, and removed dead legacy WatchFolderThread/duplicate helpers"
+        "Replaced PyQt5 (~7,600 lines) with a modern React + TypeScript + Tailwind CSS v4 frontend running inside pywebview (Edge WebView2) on top of a local FastAPI + WebSocket backend",
+        "Removed PyQt5 completely, switching MovieMuter Pro from GNU GPL v3.0 to the permissive MIT License",
+        "New interactive Verify Studio powered by Wavesurfer.js with draggable start/end mute boundary handles, instant Cleaned vs Original A/B toggle (Tab), rapid keyboard shortcuts (Space, Enter, Delete, [ / ]), and direct WAV clip streaming (no ffplay subprocesses)",
+        "Added Full-Movie Transcript Search inside Verify Studio to find and add any missed word or phrase without re-transcribing",
+        "Redesigned Muter dashboard with a compact media header, Audio Censor Engine cards (HTDemucs / Standard FFmpeg / Center-Only), preset & word toggle chips with hit counts, multi-version edition selectors, 4-step pipeline indicator, and collapsible live Console Log drawer",
+        "Added 1-Click Undo Last Rename in Smart Renamer backed by rename_history.json",
+        "Added headless --server mode (python app.py --server) so the exact same UI can be used over LAN or from a browser",
+        "Added Cached Whisper Models inventory inside Settings -> AI & Runtimes alongside 1-click CUDA 12/cuDNN 9 and HTDemucs installers",
+        "Decoupled cuda_manager, vocal_separator, update_checker, subtitle_aligner, and watch_folder from QThread into clean callback-based Python helpers"
     ],
     "bug_fixes": [
-        "Fixed faster-whisper 1-second seek-loop hang (2-hour freeze) caused by hallucination_silence_threshold=2.0 with VAD OFF by switching Maximum Capture to ultra-low Silero VAD (0.08) + GPU batching",
-        "Fixed Subtitle Aligner 'Save Aligned .SRT' crashing with AttributeError (missing format_srt); now writes .srt and .vtt via subtitle_censor.write_subtitle_file()",
-        "Fixed potential FFmpeg stderr pipe deadlock in demucs_worker.py (streaming extraction and vocal muting) by continuously draining stderr on daemon threads",
-        "Fixed HTDemucs Step 3 audio PTS desync by applying the same guarded aresample=async=1:first_pts=0 filter as Step 1",
-        "Fixed 1-Click Auto-Censored Embedded Subtitles being ignored on the standard FFmpeg path, fixed censored_sub_meta temp directory deletion before FFmpeg fallback, and fixed non-indexed -c:s codecs in MP4 subtitle muxing",
-        "Fixed keep_original_selected_track leaking the unmuted original track in single-track HTDemucs mode (now strictly limited to multi-version mode)",
-        "Fixed Watch Folder dropping files arriving mid-batch and reusing stale audio track indices by adding _watch_pending_queue and forcing auto language track selection (-1)",
-        "Eliminated all remaining shadowed QThread.finished() signals across cuda_manager, update_checker, vocal_separator, and gui_muter, and fixed UpdateCheckThread premature deleteLater() race",
-        "Fixed progress bar jumping backwards (14% -> 10%) immediately after HTDemucs streaming vocal extraction",
-        "Fixed GitHub Actions CI Windows PowerShell globbing in the pyflakes lint step"
+        "Eliminated all Qt5Core.dll / QThread lifetime crash hazards by moving all workers onto daemon threads with WebSocket event streaming",
+        "Fixed /api/health treating missing FFmpeg tuple ([null, null]) as truthy by returning explicit boolean ffmpeg status",
+        "Guarded None stdout/stderr and disabled uvicorn default log_config so windowed pythonw.exe and PyInstaller console=False builds start cleanly",
+        "Fixed .gitignore global *.ts video rule accidentally ignoring TypeScript source files under frontend/"
     ],
     "known_issues": []
 }

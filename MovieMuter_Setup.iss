@@ -1,8 +1,8 @@
 [Setup]
 AppId={{7E8C2E4B-9D1A-4F62-B35A-8C4D5E6F7A8B}
 AppName=MovieMuter
-AppVersion=3.3.0
-VersionInfoVersion=3.3.0.0
+AppVersion=4.0.0
+VersionInfoVersion=4.0.0.0
 AppPublisher=MovieMuter Contributors
 LicenseFile=LICENSE
 DefaultDirName={autopf}\MovieMuter
