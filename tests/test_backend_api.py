@@ -1,0 +1,175 @@
+"""Headless smoke & integration tests for the MovieMuter Pro v4.0 FastAPI backend."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# Isolate APPDATA before importing engine modules
+_ISO_APPDATA = tempfile.mkdtemp(prefix="mm_api_test_")
+os.environ["LOCALAPPDATA"] = _ISO_APPDATA
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from fastapi.testclient import TestClient  # noqa: E402
+import engine_shared  # noqa: E402
+from backend.api import create_app  # noqa: E402
+
+PASS = 0
+FAIL = 0
+
+
+def check(name, cond, detail=""):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print(f"PASS: {name}")
+    else:
+        FAIL += 1
+        print(f"FAIL: {name}" + (f" ({detail})" if detail else ""))
+
+
+def main():
+    work = tempfile.mkdtemp(prefix="mm_api_work_")
+    try:
+        token = "test-secret-token-123"
+        app = create_app(frontend_dist=os.path.join(work, "missing_dist"), auth_token=token)
+        headers = {"X-MM-Token": token}
+
+        with TestClient(app) as client:
+            # 1. Auth enforcement
+            r_unauth = client.get("/api/health")
+            check("api_rejects_missing_token", r_unauth.status_code == 401, f"status={r_unauth.status_code}")
+
+            r_bad = client.get("/api/health", headers={"X-MM-Token": "wrong"})
+            check("api_rejects_wrong_token", r_bad.status_code == 401, f"status={r_bad.status_code}")
+
+            # 2. Health endpoint
+            r_health = client.get("/api/health", headers=headers)
+            check("health_ok", r_health.status_code == 200 and "version" in r_health.json(), str(r_health.text))
+
+            # 3. Settings & presets CRUD
+            r_set = client.get("/api/settings", headers=headers)
+            check("settings_get_ok", r_set.status_code == 200 and "Clean" in r_set.json()["presets"])
+
+            r_put = client.put("/api/settings", headers=headers, json={"updates": {"mute_mode": "reverse", "fuzzy_threshold": 0.85}})
+            check("settings_put_ok", r_put.status_code == 200 and r_put.json()["settings"]["mute_mode"] == "reverse")
+
+            r_ps = client.post("/api/settings/presets", headers=headers, json={"name": "FamilyTest", "words": ["damn", "hell"]})
+            check("preset_create_ok", r_ps.status_code == 200)
+            r_set2 = client.get("/api/settings", headers=headers)
+            check("preset_listed", r_set2.json()["presets"].get("FamilyTest") == ["damn", "hell"])
+
+            r_pd = client.delete("/api/settings/presets/FamilyTest", headers=headers)
+            check("preset_delete_ok", r_pd.status_code == 200)
+            r_pb = client.delete("/api/settings/presets/Clean", headers=headers)
+            check("builtin_preset_protected", r_pb.status_code == 400)
+
+            # 4. WebSocket snapshot + auth
+            with client.websocket_connect(f"/ws/events?token={token}") as ws:
+                snap = ws.receive_json()
+                check("ws_sends_snapshot", snap.get("type") == "snapshot" and "busy" in snap, str(snap))
+
+            try:
+                with client.websocket_connect("/ws/events"):
+                    check("ws_rejects_missing_token", False)
+            except Exception:
+                check("ws_rejects_missing_token", True)
+
+            # 5. Synthetic media probe, scan & clip extraction
+            ffmpeg = engine_shared.resolve_ffmpeg()
+            src_mkv = os.path.join(work, "Sample.Movie.2026.1080p.mkv")
+            subprocess.run(
+                [
+                    ffmpeg, "-y", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=320x240:d=3",
+                    "-f", "lavfi", "-i", "sine=f=440:d=3",
+                    "-c:v", "libx264", "-c:a", "aac", "-shortest", src_mkv,
+                ],
+                check=True,
+                creationflags=engine_shared.SUBPROCESS_FLAGS,
+            )
+
+            r_probe = client.post("/api/media/probe", headers=headers, json={"path": src_mkv})
+            check("media_probe_ok", r_probe.status_code == 200 and len(r_probe.json()["audio_tracks"]) == 1, str(r_probe.text))
+
+            r_scan = client.post("/api/media/scan", headers=headers, json={"folder": work})
+            check("media_scan_finds_mkv", r_scan.status_code == 200 and src_mkv in r_scan.json()["files"])
+
+            r_clip = client.get(
+                "/api/verify/clip",
+                headers=headers,
+                params={"path": src_mkv, "start": 0.2, "end": 1.4, "audio_index": 0},
+            )
+            check(
+                "verify_clip_returns_wav",
+                r_clip.status_code == 200 and r_clip.headers.get("content-type", "").startswith("audio/wav") and r_clip.content[:4] == b"RIFF",
+                f"status={r_clip.status_code}, len={len(r_clip.content)}",
+            )
+
+            # 6. Transcript search
+            mid = engine_shared.get_movie_id(src_mkv)
+            tpath = os.path.join(engine_shared.get_timestamps_dir(), f"{mid}.json")
+            with open(tpath, "w", encoding="utf-8") as f:
+                json.dump(
+                    [
+                        {"word": "Hello", "start": 0.1, "end": 0.4},
+                        {"word": "what", "start": 0.5, "end": 0.7},
+                        {"word": "the", "start": 0.7, "end": 0.8},
+                        {"word": "heck", "start": 0.8, "end": 1.1},
+                        {"word": "man", "start": 1.1, "end": 1.4},
+                    ],
+                    f,
+                )
+            r_ts = client.post("/api/verify/transcript/search", headers=headers, json={"movie": src_mkv, "query": "the heck"})
+            check(
+                "transcript_search_phrase",
+                r_ts.status_code == 200 and len(r_ts.json()["matches"]) == 1 and r_ts.json()["matches"][0]["start"] == 0.7,
+                str(r_ts.text),
+            )
+
+            # 7. Subtitle align preview & presets
+            srt = os.path.join(work, "test.srt")
+            with open(srt, "w", encoding="utf-8") as f:
+                f.write("1\n00:00:01,000 --> 00:00:02,500\nHello world\n")
+            r_fps = client.get("/api/subtitles/fps-presets", headers=headers)
+            check("sub_fps_presets_ok", r_fps.status_code == 200 and len(r_fps.json()["presets"]) >= 4)
+
+            r_ap = client.post("/api/subtitles/align/preview", headers=headers, json={"sub_path": srt, "offset_sec": 2.0, "scale": 1.0})
+            check(
+                "sub_align_preview_ok",
+                r_ap.status_code == 200 and r_ap.json()["rows"][0]["new_start"] == "00:00:03.000",
+                str(r_ap.text),
+            )
+
+            r_sug = client.get("/api/subtitles/suggest", headers=headers, params={"word": "damn"})
+            check("sub_suggest_ok", r_sug.status_code == 200 and bool(r_sug.json()["suggested"]))
+
+            # 8. Smart Renamer apply + 1-click undo
+            ren_src = os.path.join(work, "raw_movie_name.mkv")
+            shutil.copy2(src_mkv, ren_src)
+            r_app = client.post(
+                "/api/renamer/apply",
+                headers=headers,
+                json={"items": [{"src": ren_src, "dst_name": "Clean Movie (2026).mkv"}], "create_subfolders": False},
+            )
+            dst_expected = os.path.join(work, "Clean Movie (2026).mkv")
+            check("renamer_apply_ok", r_app.status_code == 200 and os.path.isfile(dst_expected) and not os.path.exists(ren_src))
+
+            r_undo = client.post("/api/renamer/undo", headers=headers)
+            check("renamer_undo_ok", r_undo.status_code == 200 and os.path.isfile(ren_src) and not os.path.exists(dst_expected))
+
+        print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
+        if FAIL:
+            sys.exit(1)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(_ISO_APPDATA, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
