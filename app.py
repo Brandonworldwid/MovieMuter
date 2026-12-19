@@ -119,11 +119,13 @@ def run_desktop() -> int:
 
 
 def run_server(host: str, port: int, token: str) -> int:
+    _enable_crash_log()
     dist_dir = _resolve_frontend_dist()
     app = create_app(frontend_dist=dist_dir, auth_token=token)
     print(f"MovieMuter Pro server listening on http://{host}:{port}", flush=True)
     print(f"Session token: {token}", flush=True)
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    is_tty = bool(sys.stderr is not None and hasattr(sys.stderr, "isatty") and sys.stderr.isatty())
+    uvicorn.run(app, host=host, port=port, log_config=None if not is_tty else uvicorn.config.LOGGING_CONFIG, access_log=is_tty)
     return 0
 
 
@@ -142,4 +144,15 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:
+        import traceback
+        try:
+            lp = os.path.join(engine_shared.get_logs_dir(), "crash.log")
+            with open(lp, "a", encoding="utf-8", errors="replace") as f:
+                f.write(f"\n=== Fatal Startup Error ({time.strftime('%Y-%m-%d %H:%M:%S')}) ===\n")
+                traceback.print_exc(file=f)
+        except Exception:
+            pass
+        sys.exit(1)

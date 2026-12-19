@@ -14,7 +14,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 _COMMON_EXCLUDES = [
     'torch', 'torchaudio', 'torchvision', 'demucs',
     'PyQt5', 'PyQt5.QtWidgets', 'PyQt5.QtGui', 'PyQt5.QtCore',
-    'setuptools', 'pkg_resources', 'pygments', 'rich', 'typer', 'click', 'markdown_it',
+    'setuptools', 'pkg_resources', 'pygments', 'rich', 'typer', 'markdown_it',
     'pytest', 'unittest', 'tkinter', 'matplotlib', 'scipy', 'pandas', 'IPython',
 ]
 
@@ -50,7 +50,18 @@ _WEBVIEW_DATAS = (
     + collect_data_files('pythonnet')
     + collect_data_files('clr_loader')
 )
-_UVICORN_HIDDEN = collect_submodules('uvicorn') + collect_submodules('websockets')
+_UVICORN_HIDDEN = (
+    collect_submodules('uvicorn')
+    + collect_submodules('websockets')
+    + collect_submodules('clr_loader')
+    + collect_submodules('pythonnet')
+    + [
+        'webview.platforms.winforms',
+        'webview.platforms.edgechromium',
+        'webview.platforms.win32',
+        'webview.platforms.mshtml',
+    ]
+)
 
 # ── Main desktop app (pywebview + FastAPI) ──────────────────────────────────
 a = Analysis(
