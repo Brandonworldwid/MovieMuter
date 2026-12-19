@@ -220,22 +220,13 @@ try:
     check("GitHub Releases hosts allowed in update_checker", "api.github.com" in update_checker.ALLOWED_UPDATE_HOSTS and "github.com" in update_checker.ALLOWED_UPDATE_HOSTS)
     check("Smart Renamer has Apple iTunes fallback", callable(getattr(smart_renamer, "_search_movie_itunes", None)))
 
-    # ── 8. Offscreen PyQt5 UI instantiation (SubtitleAlignerDialog + VerifyMutesWindow) ──
-    from PyQt5.QtWidgets import QApplication
-    import gui_muter
-
-    app = QApplication.instance() or QApplication([])
-    align_dlg = subtitle_aligner.SubtitleAlignerDialog(initial_movie=fake_movie)
-    align_dlg.close()
-    check("SubtitleAlignerDialog instantiates cleanly offscreen", True)
-
-    verify_dlg = gui_muter.VerifyMutesWindow(
-        mutes=[{"word": "fuck", "start": 10.2, "end": 11.1}],
-        movie_path=fake_movie,
-        original_movie_path=fake_movie,
-    )
-    check("VerifyMutesWindow has MuteWaveformWidget & A/B buttons", hasattr(verify_dlg, "waveform") and hasattr(verify_dlg, "btn_play_orig") and hasattr(verify_dlg, "btn_add_mute"))
-    verify_dlg.close()
+    # ── 8. Headless backend check (replaced old offscreen PyQt5 dialogs in v4.0) ──
+    from backend.api import create_app
+    from fastapi.testclient import TestClient
+    _app = create_app(frontend_dist=os.path.join(tmp_work, "no_dist"), auth_token="v32tok")
+    with TestClient(_app) as _c:
+        r_h = _c.get("/api/health", headers={"X-MM-Token": "v32tok"})
+        check("v4 FastAPI backend /api/health responds cleanly", r_h.status_code == 200)
 
     # Verify resolve_whisper_model_path picks up a cached snapshot via HUGGINGFACE_HUB_CACHE (portable)
     fake_hf_hub = os.path.join(tmp_work, "fake_hf_hub")
