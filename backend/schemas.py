@@ -1,0 +1,229 @@
+"""Pydantic request/response schemas and default settings for the FastAPI backend."""
+
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+DEFAULT_FILTER_WORDS = [
+    "jesus christ", "oh my god", "jesus", "christ", "god", "goddamn",
+]
+DEFAULT_CLEAN_WORDS = ["jesus christ", "goddamn"]
+DEFAULT_DREAMCLEAN_WORDS = ["jesus", "christ", "god", "oh my god"]
+DEFAULT_ALLOWLIST = [
+    "god bless", "thank god", "oh my goodness", "hell's kitchen",
+    "cockpit", "peacock", "cocktail", "titular", "assassin",
+]
+
+DEFAULT_SETTINGS: Dict[str, Any] = {
+    "filter_words": list(DEFAULT_FILTER_WORDS),
+    "clean_words": list(DEFAULT_CLEAN_WORDS),
+    "dreamclean_words": list(DEFAULT_DREAMCLEAN_WORDS),
+    "custom_presets": {},
+    "whisper_model": "base.en",
+    "model_cache_dir": "",
+    "htdemucs_cache_dir": "",
+    "demucs_python_path": "",
+    "initial_prompt": "This audio contains uncensored dialogue with profanity.",
+    "fuzzy_matching": True,
+    "fuzzy_threshold": 0.82,
+    "language": "en",
+    "speech_capture_mode": "balanced",
+    "dialogue_boost": False,
+    "vocal_separation": True,
+    "vocal_only_mute": True,
+    "center_only_mute": False,
+    "fast_htdemucs_gate": False,
+    "mute_mode": "silence",
+    "use_bleep": False,
+    "bleep_style": "1000hz",
+    "custom_bleep_wav": "",
+    "use_nvenc": False,
+    "enable_verification": False,
+    "auto_censor_subtitles": True,
+    "hybrid_subtitle_crosscheck": True,
+    "export_edl_report": True,
+    "allowlist_enabled": True,
+    "allowlist_phrases": list(DEFAULT_ALLOWLIST),
+    "start_padding": 0.15,
+    "end_padding": 0.30,
+    "fade_duration": 0.15,
+    "audio_backup_enabled": False,
+    "audio_backup_dir": "",
+    "keep_other_audio_tracks": True,
+    "keep_original_selected_track": False,
+    "keep_subtitles": True,
+    "watch_folder": "",
+    "watch_folder_enabled": False,
+    "plex_url": "",
+    "plex_token": "",
+    "jellyfin_url": "",
+    "jellyfin_api_key": "",
+    "discord_webhook": "",
+    "log_format": "txt",
+    "view_mode": "modern",
+    "theme": "dark_gray",
+    "wizard_completed": False,
+}
+
+
+class MediaProbeRequest(BaseModel):
+    path: str
+
+
+class ScanFolderRequest(BaseModel):
+    folder: str
+
+
+class AnalyzeRequest(BaseModel):
+    movies: List[str] = Field(..., min_length=1)
+    audio_track_index: int = 0
+    whisper_model: Optional[str] = None
+    series_info: Optional[Dict[str, Any]] = None
+    force_reanalyze: bool = False
+
+
+class MuteHit(BaseModel):
+    word: str
+    start: float
+    end: float
+
+
+class VersionTrackSpec(BaseModel):
+    name: str
+    words: List[str]
+
+
+class MuteRequest(BaseModel):
+    movie: str
+    audio_track_index: int = 0
+    whisper_model: Optional[str] = None
+    words: Optional[List[str]] = None
+    edition: Optional[str] = None
+    series_info: Optional[Dict[str, Any]] = None
+    custom_mutes: Optional[List[MuteHit]] = None
+    version_tracks: Optional[List[VersionTrackSpec]] = None
+    backup_audio: Optional[bool] = None
+    batch_movies: Optional[List[str]] = None
+
+
+class TranscriptSearchRequest(BaseModel):
+    movie: str
+    audio_track_index: int = 0
+    query: str
+
+
+class VerifyApproveRequest(BaseModel):
+    movie: str
+    approved: bool = True
+
+
+class SubtitleGenerateRequest(BaseModel):
+    files: List[str] = Field(..., min_length=1)
+    model_name: str = "medium"
+    language: str = "auto"
+    task: str = "transcribe"
+    format_type: str = "srt"
+    suppress_music: bool = True
+    smart_padding: bool = True
+    max_end_padding: float = 1.2
+    initial_prompt: Optional[str] = None
+    force_transcribe: bool = False
+    vad_filter: bool = True
+    vad_threshold: float = 0.45
+    no_speech_threshold: float = 0.6
+    embed_into_video: bool = False
+    custom_output_dir: Optional[str] = None
+
+
+class SubtitleCensorRequest(BaseModel):
+    files: List[str] = Field(..., min_length=1)
+    mappings: List[Dict[str, str]]
+    output_dir: Optional[str] = None
+    preserve_case: bool = True
+    remux_video: bool = True
+    allowlist_phrases: Optional[List[str]] = None
+
+
+class SubtitlePresetSaveRequest(BaseModel):
+    presets: Dict[str, Any]
+
+
+class SubtitleAlignPreviewRequest(BaseModel):
+    sub_path: str
+    offset_sec: float = 0.0
+    scale: float = 1.0
+
+
+class SubtitleAlignAutoRequest(BaseModel):
+    sub_path: str
+    movie_path: str
+    allow_scale: bool = True
+
+
+class SubtitleAlignSaveRequest(BaseModel):
+    sub_path: str
+    out_path: str
+    offset_sec: float = 0.0
+    scale: float = 1.0
+
+
+class RenamerSearchRequest(BaseModel):
+    query: str
+    is_movie: bool = False
+
+
+class RenamerEpisodesRequest(BaseModel):
+    show_id: int
+
+
+class RenamerAutoMatchRequest(BaseModel):
+    files: List[str] = Field(..., min_length=1)
+    is_movie: bool = True
+
+
+class RenamerPreviewItem(BaseModel):
+    path: str
+    show_info: Dict[str, Any]
+    episodes_map: Optional[Dict[str, Any]] = None
+    target_season: Optional[int] = None
+    is_movie: bool = False
+
+
+class RenamerApplyItem(BaseModel):
+    src: str
+    dst_name: str
+    folder_name: Optional[str] = None
+
+
+class RenamerApplyRequest(BaseModel):
+    items: List[RenamerApplyItem] = Field(..., min_length=1)
+    create_subfolders: bool = False
+
+
+class SettingsUpdateRequest(BaseModel):
+    updates: Dict[str, Any]
+
+
+class PresetSaveRequest(BaseModel):
+    name: str
+    words: List[str]
+
+
+class DiscordTestRequest(BaseModel):
+    webhook_url: str
+
+
+class MediaServerTestRequest(BaseModel):
+    server_type: str  # "plex" or "jellyfin"
+    url: str
+    token: str
+
+
+class UpdateDownloadRequest(BaseModel):
+    url: str
+    sha256: Optional[str] = None
+
+
+class OpenPathRequest(BaseModel):
+    path: str
+    reveal: bool = False
