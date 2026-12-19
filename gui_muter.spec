@@ -1,17 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 #
-# gui_muter.spec — builds THREE executables and collects them together:
+# gui_muter.spec — builds THREE executables for MovieMuter Pro v4.0:
 #
-#   gui_muter.exe         — the windowed GUI (console=False)
+#   gui_muter.exe         — pywebview (Edge WebView2) + FastAPI desktop shell
 #   transcribe_worker.exe — console worker running Whisper in isolation
 #   subtitle_worker.exe   — console worker running Whisper for subtitle generation
 #
-# CUDA DLLs are downloaded on-demand into %LOCALAPPDATA%\MovieMuter\cuda_libs.
+# CUDA DLLs are downloaded on-demand from official PyPI NVIDIA wheels into
+# %LOCALAPPDATA%\MovieMuter\cuda_libs.
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 _COMMON_EXCLUDES = [
     'torch', 'torchaudio', 'torchvision', 'demucs',
+    'PyQt5', 'PyQt5.QtWidgets', 'PyQt5.QtGui', 'PyQt5.QtCore',
     'setuptools', 'pkg_resources', 'pygments', 'rich', 'typer', 'click', 'markdown_it',
     'pytest', 'unittest', 'tkinter', 'matplotlib', 'scipy', 'pandas', 'IPython',
 ]
@@ -21,26 +23,9 @@ _GUI_EXTRA_EXCLUDES = [
     'huggingface_hub', 'tokenizers', 'hf_xet', 'ffmpeg',
 ]
 
-_WORKER_EXTRA_EXCLUDES = [
-    'PyQt5', 'PyQt5.QtWidgets', 'PyQt5.QtGui', 'PyQt5.QtCore',
-]
 
-_UNUSED_QT_BINS = (
-    'opengl32sw.dll', 'd3dcompiler_47.dll', 'qt5quick', 'qt5qml',
-    'libglesv2.dll', 'libegl.dll', 'qt5network.dll', 'qt5dbus.dll',
-    'qt5websockets.dll', 'qt5multimedia', 'qt5sql', 'qt5xml', 'qt5svg',
-    'qt5bluetooth', 'qt5location', 'qt5positioning', 'qt5sensors',
-    'qt5serialport', 'qt5test', 'qt5webchannel', 'qt5winextras',
-)
-
-
-def _strip_bloat_and_stale_dlls(analysis, strip_qt=False):
-    """Strip ancient unhashed VC++ runtime copies (PyQt5 ships v14.26 which crashes on
-    modern Windows) and optionally strip unused Qt5 QML/Quick/OpenGL bloat.
-
-    CRITICAL: Only match EXACT unhashed runtime DLL filenames — NEVER strip
-    delvewheel-hashed private runtimes like numpy.libs/msvcp140-<hash>.dll!
-    """
+def _strip_stale_vc_dlls(analysis):
+    """Strip unhashed system VC++ DLL copies while preserving delvewheel *.libs/."""
     blocked_vc_exact = {
         'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll',
         'msvcp110.dll', 'msvcp120.dll', 'msvcp100.dll',
@@ -48,43 +33,60 @@ def _strip_bloat_and_stale_dlls(analysis, strip_qt=False):
         'concrt140.dll', 'ucrtbase.dll', 'vcomp140.dll',
     }
 
-    def _is_blocked_vc(path_low, name):
-        # Never touch wheel-private *.libs/ directories (numpy.libs, av.libs, etc.)
+    def _keep(entry):
+        path_low = entry[0].replace('\\', '/').lower()
+        name = path_low.rsplit('/', 1)[-1]
         if '.libs/' in path_low:
-            return False
-        return name in blocked_vc_exact
+            return True
+        return name not in blocked_vc_exact
 
-    def keep_bin(entry):
-        path_low = entry[0].replace('\\', '/').lower()
-        name = path_low.rsplit('/', 1)[-1]
-        if _is_blocked_vc(path_low, name):
-            return False
-        if strip_qt and any(name.startswith(p) for p in _UNUSED_QT_BINS):
-            return False
-        return True
-
-    def keep_data(entry):
-        path_low = entry[0].replace('\\', '/').lower()
-        name = path_low.rsplit('/', 1)[-1]
-        if _is_blocked_vc(path_low, name):
-            return False
-        if strip_qt and ('pyqt5/qt5/translations/' in path_low or 'pyqt5/qt5/qml/' in path_low):
-            return False
-        return True
-
-    analysis.binaries = [b for b in analysis.binaries if keep_bin(b)]
-    analysis.datas = [d for d in analysis.datas if keep_data(d)]
+    analysis.binaries = [b for b in analysis.binaries if _keep(b)]
+    analysis.datas = [d for d in analysis.datas if _keep(d)]
 
 
 _FASTER_WHISPER_DATAS = collect_data_files('faster_whisper')
+_WEBVIEW_DATAS = (
+    collect_data_files('webview')
+    + collect_data_files('pythonnet')
+    + collect_data_files('clr_loader')
+)
+_UVICORN_HIDDEN = collect_submodules('uvicorn') + collect_submodules('websockets')
 
-# ── Main GUI application ────────────────────────────────────────────────────
+# ── Main desktop app (pywebview + FastAPI) ──────────────────────────────────
 a = Analysis(
-    ['gui_muter.py'],
+    ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('version.json', '.'), ('demucs_worker.py', 'workers')],
-    hiddenimports=['PyQt5.sip'],
+    datas=[
+        ('version.json', '.'),
+        ('demucs_worker.py', 'workers'),
+        ('frontend/dist', 'frontend/dist'),
+    ] + _WEBVIEW_DATAS,
+    hiddenimports=[
+        'backend',
+        'backend.api',
+        'backend.jobs',
+        'backend.native_bridge',
+        'backend.schemas',
+        'fastapi',
+        'starlette',
+        'pydantic',
+        'webview',
+        'pythonnet',
+        'clr_loader',
+        'bottle',
+        'proxy_tools',
+        'engine_shared',
+        'cuda_manager',
+        'vocal_separator',
+        'update_checker',
+        'smart_renamer',
+        'subtitle_censor',
+        'subtitle_generator',
+        'subtitle_aligner',
+        'watch_folder',
+        'main_muter',
+    ] + _UVICORN_HIDDEN,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -93,7 +95,7 @@ a = Analysis(
     optimize=0,
 )
 
-_strip_bloat_and_stale_dlls(a, strip_qt=True)
+_strip_stale_vc_dlls(a)
 
 pyz = PYZ(a.pure)
 
@@ -135,12 +137,12 @@ worker = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=_COMMON_EXCLUDES + _WORKER_EXTRA_EXCLUDES,
+    excludes=_COMMON_EXCLUDES,
     noarchive=False,
     optimize=0,
 )
 
-_strip_bloat_and_stale_dlls(worker, strip_qt=False)
+_strip_stale_vc_dlls(worker)
 
 worker_pyz = PYZ(worker.pure)
 
@@ -183,12 +185,12 @@ sub_worker = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=_COMMON_EXCLUDES + _WORKER_EXTRA_EXCLUDES,
+    excludes=_COMMON_EXCLUDES,
     noarchive=False,
     optimize=0,
 )
 
-_strip_bloat_and_stale_dlls(sub_worker, strip_qt=False)
+_strip_stale_vc_dlls(sub_worker)
 
 sub_worker_pyz = PYZ(sub_worker.pure)
 
