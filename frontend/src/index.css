@@ -1,14 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --bg-app: #0e0f12;
-  --bg-surface: #15171c;
-  --bg-elevated: #1c1f26;
-  --border-subtle: #262a33;
-  --text-primary: #f5f5f7;
-  --text-muted: #989fb0;
+  --bg-app: #0c0d11;
+  --bg-surface: #14161c;
+  --bg-elevated: #1c1f28;
+  --bg-hover: #252936;
+  --border-subtle: #272c38;
+  --border-strong: #373e4f;
+  --text-primary: #f4f6fa;
+  --text-secondary: #c5cbd8;
+  --text-muted: #8b93a6;
   --accent: #0a84ff;
-  --accent-hover: #0070e0;
+  --accent-hover: #2494ff;
   --success: #30d158;
   --warning: #ffd60a;
   --danger: #ff453a;
@@ -23,6 +26,7 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  font-size: 14px;
   font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   background-color: var(--bg-app);
   color: var(--text-primary);
@@ -30,50 +34,78 @@ body,
 
 /* Themes matching Settings selector */
 html[data-theme="midnight"] {
-  --bg-app: #07090f;
-  --bg-surface: #0e1320;
-  --bg-elevated: #161d2e;
-  --border-subtle: #232d45;
+  --bg-app: #070a12;
+  --bg-surface: #0e1424;
+  --bg-elevated: #161f36;
+  --bg-hover: #1f2b47;
+  --border-subtle: #23304f;
+  --border-strong: #32446e;
   --accent: #38bdf8;
-  --accent-hover: #0ea5e9;
+  --accent-hover: #56cbf9;
 }
 
 html[data-theme="slate"] {
-  --bg-app: #111315;
-  --bg-surface: #181a1f;
-  --bg-elevated: #21252b;
-  --border-subtle: #2c313a;
+  --bg-app: #0f1214;
+  --bg-surface: #161a1e;
+  --bg-elevated: #20262c;
+  --bg-hover: #2a323a;
+  --border-subtle: #2b323b;
+  --border-strong: #3d4652;
   --accent: #10b981;
-  --accent-hover: #059669;
+  --accent-hover: #22c990;
 }
 
 html[data-theme="purple"] {
-  --bg-app: #0f0c14;
-  --bg-surface: #171320;
-  --bg-elevated: #201a2c;
-  --border-subtle: #2f2740;
+  --bg-app: #0e0b14;
+  --bg-surface: #161221;
+  --bg-elevated: #211b31;
+  --bg-hover: #2c2440;
+  --border-subtle: #302747;
+  --border-strong: #443863;
   --accent: #a855f7;
-  --accent-hover: #9333ea;
+  --accent-hover: #b86ef9;
+}
+
+/* Reusable clean form inputs */
+input[type="text"],
+input[type="number"],
+input[type="password"],
+select,
+textarea {
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="password"]:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 /* Sleek dark scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2f3440;
+  background: #2f3545;
   border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #434a59;
+  background: #464f66;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
-/* Hide number spinners cleanly */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
-  opacity: 0.5;
+  opacity: 0.45;
 }
