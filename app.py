@@ -99,10 +99,10 @@ def run_desktop() -> int:
         "MovieMuter Pro",
         url=url,
         js_api=bridge,
-        width=1280,
-        height=820,
-        min_size=(960, 640),
-        background_color="#0e0f12",
+        width=1360,
+        height=860,
+        min_size=(1024, 680),
+        background_color="#0c0d11",
     )
     bridge.attach_window(window)
 

@@ -338,64 +338,109 @@ export default function App() {
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {/* Sidebar */}
-      <aside className="w-56 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col">
-        <div className="px-4 py-4 flex items-center gap-2.5 border-b border-[var(--border-subtle)]">
-          <img src="/logo.png" alt="MovieMuter Pro" className="w-8 h-8 rounded-lg" />
+      <aside className="w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col">
+        <div className="px-5 py-5 flex items-center gap-3 border-b border-[var(--border-subtle)]">
+          <img
+            src="/logo.png"
+            alt="MovieMuter Pro"
+            className="w-9 h-9 rounded-xl ring-1 ring-white/10 shadow-md"
+          />
           <div className="min-w-0">
-            <div className="text-sm font-bold leading-tight">MovieMuter Pro</div>
-            <div className="text-[10px] text-[var(--text-muted)]">
-              v{health?.version || '4.0.0'}
+            <div className="text-[15px] font-bold tracking-tight leading-tight">MovieMuter Pro</div>
+            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              v{health?.version || '4.0.0'} · Local AI
             </div>
           </div>
         </div>
 
-        <nav className="p-2.5 space-y-1 flex-1">
-          {navItems.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => setPage(id)}
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                page === id
-                  ? 'bg-[var(--accent)] text-white shadow-sm'
-                  : 'text-[var(--text-muted)] hover:text-white hover:bg-[var(--bg-elevated)]'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              {label}
-            </button>
-          ))}
+        <nav className="p-3 space-y-1 flex-1">
+          {navItems.map(({ id, label, icon: Icon }) => {
+            const active = page === id
+            const showBusyDot = id === 'muter' && job.busy && (job.job_type === 'analyze' || job.job_type === 'mute')
+            const showRedoBadge = id === 'verify' && job.prompt_redo > 0
+            return (
+              <button
+                key={id}
+                onClick={() => setPage(id)}
+                className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-medium transition cursor-pointer ${
+                  active
+                    ? 'bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/20 font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-white hover:bg-[var(--bg-elevated)]'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className="w-[18px] h-[18px] shrink-0" />
+                  {label}
+                </span>
+                {showBusyDot && (
+                  <span
+                    className={`w-2 h-2 rounded-full animate-pulse ${
+                      active ? 'bg-white' : 'bg-[var(--accent)]'
+                    }`}
+                  />
+                )}
+                {showRedoBadge && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10.5px] font-bold bg-[var(--danger)] text-white leading-none tabular-nums">
+                    {job.prompt_redo}
+                  </span>
+                )}
+              </button>
+            )
+          })}
         </nav>
 
-        {/* Status pills */}
-        <div className="p-3 border-t border-[var(--border-subtle)] space-y-1.5 text-[10.5px]">
-          <div className="flex items-center justify-between">
-            <span className="text-[var(--text-muted)]">CUDA GPU</span>
-            <span className={health?.cuda_installed ? 'text-[var(--success)] font-semibold' : 'text-[var(--warning)]'}>
-              {health?.cuda_installed ? 'Ready' : 'CPU Mode'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[var(--text-muted)]">HTDemucs</span>
-            <span className={health?.htdemucs?.available ? 'text-[#c084fc] font-semibold' : 'text-[var(--text-muted)]'}>
-              {health?.htdemucs?.available ? (health.htdemucs.has_cuda ? 'CUDA Ready' : 'CPU Ready') : 'Not Installed'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[var(--text-muted)]">Backend</span>
-            <span className="inline-flex items-center gap-1">
-              {connected ? (
-                <>
-                  <Wifi className="w-3 h-3 text-[var(--success)]" />
-                  <span className="text-[var(--success)]">Live</span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3 h-3 text-[var(--danger)]" />
-                  <span className="text-[var(--danger)]">Offline</span>
-                </>
-              )}
-            </span>
-          </div>
+        {/* Clickable System Status Card */}
+        <div className="p-3 border-t border-[var(--border-subtle)]">
+          <button
+            onClick={() => setPage('settings')}
+            title="Open Settings → AI & Runtimes"
+            className="w-full rounded-xl bg-[var(--bg-elevated)]/65 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3 space-y-2 text-xs transition cursor-pointer text-left"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[var(--text-muted)]">CUDA GPU</span>
+              <span
+                className={
+                  health?.cuda_installed
+                    ? 'text-[var(--success)] font-semibold'
+                    : 'text-[var(--warning)] font-medium'
+                }
+              >
+                {health?.cuda_installed ? 'Ready' : 'CPU Mode'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[var(--text-muted)]">HTDemucs</span>
+              <span
+                className={
+                  health?.htdemucs?.available
+                    ? 'text-[#d8b4fe] font-semibold'
+                    : 'text-[var(--text-muted)]'
+                }
+              >
+                {health?.htdemucs?.available
+                  ? health.htdemucs.has_cuda
+                    ? 'CUDA Ready'
+                    : 'CPU Ready'
+                  : 'Not Installed'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-1.5 border-t border-[var(--border-subtle)]/70">
+              <span className="text-[var(--text-muted)]">Backend</span>
+              <span className="inline-flex items-center gap-1.5">
+                {connected ? (
+                  <>
+                    <Wifi className="w-3.5 h-3.5 text-[var(--success)]" />
+                    <span className="text-[var(--success)] font-medium">Live</span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="w-3.5 h-3.5 text-[var(--danger)]" />
+                    <span className="text-[var(--danger)] font-medium">Offline</span>
+                  </>
+                )}
+              </span>
+            </div>
+          </button>
         </div>
       </aside>
 
