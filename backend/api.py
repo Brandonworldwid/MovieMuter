@@ -154,10 +154,18 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
     @app.get("/api/health")
     def health():
         ff = engine_shared.check_ffmpeg_available()
+        if isinstance(ff, (list, tuple)) and len(ff) >= 2:
+            ff_ok = bool(ff[0] and ff[1])
+            ff_path, fp_path = ff[0], ff[1]
+        else:
+            ff_ok = bool(ff)
+            ff_path, fp_path = "", ""
         demucs_st = vocal_separator.get_status(force_refresh=False)
         return {
             "version": update_checker.CURRENT_VERSION,
-            "ffmpeg": ff,
+            "ffmpeg": ff_ok,
+            "ffmpeg_path": ff_path or "",
+            "ffprobe_path": fp_path or "",
             "cuda_installed": cuda_manager.is_cuda_installed(),
             "htdemucs": demucs_st,
             "busy": jobs.busy,
