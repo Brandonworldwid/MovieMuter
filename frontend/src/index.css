@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+:root {
+  --bg-app: #0e0f12;
+  --bg-surface: #15171c;
+  --bg-elevated: #1c1f26;
+  --border-subtle: #262a33;
+  --text-primary: #f5f5f7;
+  --text-muted: #989fb0;
+  --accent: #0a84ff;
+  --accent-hover: #0070e0;
+  --success: #30d158;
+  --warning: #ffd60a;
+  --danger: #ff453a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+/* Themes matching Settings selector */
+html[data-theme="midnight"] {
+  --bg-app: #07090f;
+  --bg-surface: #0e1320;
+  --bg-elevated: #161d2e;
+  --border-subtle: #232d45;
+  --accent: #38bdf8;
+  --accent-hover: #0ea5e9;
+}
+
+html[data-theme="slate"] {
+  --bg-app: #111315;
+  --bg-surface: #181a1f;
+  --bg-elevated: #21252b;
+  --border-subtle: #2c313a;
+  --accent: #10b981;
+  --accent-hover: #059669;
+}
+
+html[data-theme="purple"] {
+  --bg-app: #0f0c14;
+  --bg-surface: #171320;
+  --bg-elevated: #201a2c;
+  --border-subtle: #2f2740;
+  --accent: #a855f7;
+  --accent-hover: #9333ea;
+}
+
+/* Sleek dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #2f3440;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #434a59;
+}
+
+/* Hide number spinners cleanly */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  opacity: 0.5;
+}
