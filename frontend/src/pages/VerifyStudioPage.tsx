@@ -12,6 +12,7 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react'
+import { PageHeader } from '../components/PageHeader'
 import { api, basename, formatTime, getClipUrl } from '../lib/api'
 import type { MuteHit, TranscriptMatch, VerifyQueueItem } from '../lib/types'
 
@@ -39,9 +40,11 @@ export function VerifyStudioPage({
   const [outputPath, setOutputPath] = useState(currentOutput)
   const [mutes, setMutes] = useState<MuteHit[]>(initialMutes)
   const [selectedIdx, setSelectedIdx] = useState(0)
+  const [hitFilter, setHitFilter] = useState('')
   const [source, setSource] = useState<'clean' | 'orig'>('clean')
   const [playing, setPlaying] = useState(false)
   const [waveLoading, setWaveLoading] = useState(false)
+  const [toolTab, setToolTab] = useState<'search' | 'manual'>('search')
   const [searchQ, setSearchQ] = useState('')
   const [searchHits, setSearchHits] = useState<TranscriptMatch[]>([])
   const [searching, setSearching] = useState(false)
@@ -73,6 +76,13 @@ export function VerifyStudioPage({
     if (initialMutes.length > 0 && mutes.length === 0) setMutes(initialMutes)
   }, [currentMovie, currentOutput, initialMutes, moviePath, outputPath, mutes.length])
 
+  const filteredHits = useMemo(() => {
+    const q = hitFilter.trim().toLowerCase()
+    return mutes
+      .map((hit, idx) => ({ hit, idx }))
+      .filter(({ hit }) => !q || hit.word.toLowerCase().includes(q))
+  }, [mutes, hitFilter])
+
   const selectedHit = mutes[selectedIdx] || null
 
   const clipBounds = useMemo(() => {
@@ -85,7 +95,6 @@ export function VerifyStudioPage({
   const clipDuration = Math.max(0.5, clipBounds.end - clipBounds.start)
   const activeClipPath = source === 'clean' && outputPath ? outputPath : moviePath
 
-  // Load Wavesurfer clip whenever selected hit or A/B source changes
   useEffect(() => {
     if (!waveContainerRef.current || !selectedHit || !activeClipPath) return
     if (wsRef.current) {
@@ -103,7 +112,7 @@ export function VerifyStudioPage({
       barWidth: 2,
       barGap: 1,
       barRadius: 2,
-      height: 112,
+      height: 152,
       normalize: true,
     })
 
@@ -144,7 +153,6 @@ export function VerifyStudioPage({
     [selectedIdx]
   )
 
-  // Drag mute edges directly across the waveform
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!draggingRef.current || !overlayRef.current) return
@@ -164,18 +172,14 @@ export function VerifyStudioPage({
     }
   }, [clipBounds.start, clipDuration, updateEdge])
 
-  const removeMute = useCallback(
-    (idx: number) => {
-      setMutes((prev) => {
-        const next = prev.filter((_, i) => i !== idx)
-        setSelectedIdx((cur) => Math.max(0, Math.min(cur, next.length - 1)))
-        return next
-      })
-    },
-    []
-  )
+  const removeMute = useCallback((idx: number) => {
+    setMutes((prev) => {
+      const next = prev.filter((_, i) => i !== idx)
+      setSelectedIdx((cur) => Math.max(0, Math.min(cur, next.length - 1)))
+      return next
+    })
+  }, [])
 
-  // Keyboard-first rapid review shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
@@ -192,9 +196,15 @@ export function VerifyStudioPage({
       } else if (e.key === 'Delete' && selectedHit) {
         removeMute(selectedIdx)
       } else if (e.key === '[' && selectedHit) {
-        updateEdge(e.shiftKey ? 'end' : 'start', (e.shiftKey ? selectedHit.end : selectedHit.start) - 0.025)
+        updateEdge(
+          e.shiftKey ? 'end' : 'start',
+          (e.shiftKey ? selectedHit.end : selectedHit.start) - 0.025
+        )
       } else if (e.key === ']' && selectedHit) {
-        updateEdge(e.shiftKey ? 'end' : 'start', (e.shiftKey ? selectedHit.end : selectedHit.start) + 0.025)
+        updateEdge(
+          e.shiftKey ? 'end' : 'start',
+          (e.shiftKey ? selectedHit.end : selectedHit.start) + 0.025
+        )
       }
     }
     window.addEventListener('keydown', onKey)
@@ -228,7 +238,9 @@ export function VerifyStudioPage({
     onToast(`Added mute '${hit.word}' at ${formatTime(hit.start)}`, 'success')
   }
 
-  const selectQueueItem = (item: VerifyQueueItem) => {
+  const selectQueueMovie = (movie: string) => {
+    const item = queue.find((q) => q.movie === movie)
+    if (!item) return
     setMoviePath(item.movie)
     setOutputPath(item.output_file)
     setMutes(item.mutes || [])
@@ -245,331 +257,449 @@ export function VerifyStudioPage({
     }
   }
 
-  const leftPct = selectedHit ? Math.max(0, Math.min(100, ((selectedHit.start - clipBounds.start) / clipDuration) * 100)) : 0
-  const rightPct = selectedHit ? Math.max(leftPct + 1, Math.min(100, ((selectedHit.end - clipBounds.start) / clipDuration) * 100)) : 0
+  const leftPct = selectedHit
+    ? Math.max(0, Math.min(100, ((selectedHit.start - clipBounds.start) / clipDuration) * 100))
+    : 0
+  const rightPct = selectedHit
+    ? Math.max(
+        leftPct + 1,
+        Math.min(100, ((selectedHit.end - clipBounds.start) / clipDuration) * 100)
+      )
+    : 0
 
   return (
-    <div className="h-full grid grid-cols-1 xl:grid-cols-12 gap-4 p-5 overflow-y-auto">
-      {/* Left: Hit List + Queue */}
-      <div className="xl:col-span-4 flex flex-col gap-4 min-h-0">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-2.5 flex-1 min-h-[260px]">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Mute Hits ({mutes.length})
-            </h3>
-            {moviePath && (
-              <span className="text-[10.5px] text-[var(--text-muted)] truncate max-w-[160px]" title={moviePath}>
-                {basename(moviePath)}
-              </span>
-            )}
-          </div>
-          {mutes.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)] italic py-6 text-center">
-              No mutes loaded yet. Pick a movie from Recent Verifications below or search the transcript.
-            </p>
-          ) : (
-            <div className="space-y-1 overflow-y-auto max-h-72 pr-1">
-              {mutes.map((m, idx) => (
-                <div
-                  key={`${m.word}-${m.start}-${idx}`}
-                  onClick={() => setSelectedIdx(idx)}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs cursor-pointer transition border ${
-                    idx === selectedIdx
-                      ? 'bg-[var(--accent)]/18 border-[var(--accent)] text-white'
-                      : 'bg-[var(--bg-elevated)]/40 border-transparent hover:bg-[var(--bg-elevated)] text-[#d0d5df]'
-                  }`}
+    <div className="h-full overflow-y-auto">
+      <div className="max-w-[1440px] mx-auto w-full flex flex-col gap-5 p-6">
+        <PageHeader
+          title="Verify Studio"
+          subtitle={
+            moviePath
+              ? `${basename(moviePath)}${mutes.length > 0 ? ` · Hit ${selectedIdx + 1} of ${mutes.length}` : ''}`
+              : 'Review mute windows, drag boundaries, compare Original vs. Cleaned audio'
+          }
+          actions={
+            <>
+              {queue.length > 0 && (
+                <select
+                  value={queue.some((q) => q.movie === moviePath) ? moviePath : ''}
+                  onChange={(e) => selectQueueMovie(e.target.value)}
+                  className="h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-[13px] max-w-[260px]"
+                  title="Switch between recent processed movies"
                 >
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{m.word}</div>
-                    <div className="text-[10.5px] text-[var(--text-muted)] tabular-nums">
-                      {formatTime(m.start)} → {formatTime(m.end)} ({(m.end - m.start).toFixed(2)}s)
-                    </div>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      removeMute(idx)
-                    }}
-                    className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
-                    title="Remove false positive"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Recent Verifications ({queue.length})
-            </h3>
-            <button onClick={refreshQueue} className="text-[11px] text-[var(--accent)] cursor-pointer">
-              Refresh
-            </button>
-          </div>
-          <div className="space-y-1.5 max-h-40 overflow-y-auto">
-            {queue.length === 0 ? (
-              <p className="text-[11px] text-[var(--text-muted)] italic">Completed movies appear here.</p>
-            ) : (
-              queue.map((it) => (
-                <button
-                  key={it.movie}
-                  onClick={() => selectQueueItem(it)}
-                  className="w-full text-left px-2.5 py-2 rounded-lg bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-elevated)] transition cursor-pointer flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium truncate">{basename(it.movie)}</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">
-                      {it.mutes?.length || 0} mutes · {it.timestamp}
-                    </div>
-                  </div>
-                  {it.approved && <CheckCircle2 className="w-4 h-4 text-[var(--success)] shrink-0" />}
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Right: Waveform Studio + Transcript Search */}
-      <div className="xl:col-span-8 flex flex-col gap-4">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div>
-              <h2 className="text-sm font-semibold">
-                {selectedHit ? `Reviewing "${selectedHit.word}"` : 'Verify Studio'}
-              </h2>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Drag red edges to adjust boundaries · Keys: Space Play · Tab A/B · Enter Next · Delete Drop · [ / ] Nudge ±25ms
-              </p>
-            </div>
-
-            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-xs">
-              <button
-                onClick={() => setSource('clean')}
-                className={`px-3 py-1 rounded-md font-medium transition cursor-pointer ${
-                  source === 'clean' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-muted)]'
-                }`}
-              >
-                Cleaned
-              </button>
-              <button
-                onClick={() => setSource('orig')}
-                className={`px-3 py-1 rounded-md font-medium transition cursor-pointer ${
-                  source === 'orig' ? 'bg-[#f59e0b] text-black' : 'text-[var(--text-muted)]'
-                }`}
-              >
-                Original
-              </button>
-            </div>
-          </div>
-
-          {/* Interactive Wavesurfer Container with Draggable Mute Region */}
-          <div className="relative rounded-xl border border-[var(--border-subtle)] bg-[#0b0c10] p-3 select-none">
-            <div ref={waveContainerRef} className="w-full min-h-[112px]" />
-            {selectedHit && (
-              <div ref={overlayRef} className="absolute inset-x-3 top-3 bottom-3 pointer-events-none">
-                <div
-                  className="absolute top-0 bottom-0 bg-[#ff453a]/25 border-x-2 border-[#ff453a]"
-                  style={{ left: `${leftPct}%`, width: `${Math.max(1, rightPct - leftPct)}%` }}
-                >
-                  <div
-                    onMouseDown={(e) => {
-                      e.stopPropagation()
-                      draggingRef.current = 'start'
-                    }}
-                    title="Drag start boundary"
-                    className="pointer-events-auto absolute -left-2 top-0 bottom-0 w-4 cursor-ew-resize flex items-center justify-center"
-                  >
-                    <div className="w-1 h-8 rounded bg-[#ff453a]" />
-                  </div>
-                  <div
-                    onMouseDown={(e) => {
-                      e.stopPropagation()
-                      draggingRef.current = 'end'
-                    }}
-                    title="Drag end boundary"
-                    className="pointer-events-auto absolute -right-2 top-0 bottom-0 w-4 cursor-ew-resize flex items-center justify-center"
-                  >
-                    <div className="w-1 h-8 rounded bg-[#ff453a]" />
-                  </div>
-                </div>
-              </div>
-            )}
-            {waveLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/55 rounded-xl text-xs text-[var(--text-muted)]">
-                Extracting preview clip...
-              </div>
-            )}
-            {!selectedHit && (
-              <div className="absolute inset-0 flex items-center justify-center text-xs text-[var(--text-muted)]">
-                Select a mute hit to inspect its waveform
-              </div>
-            )}
-          </div>
-
-          {/* Transport + Boundary Fine-Tune */}
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
-                disabled={selectedIdx <= 0}
-                className="p-2 rounded-lg bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => wsRef.current?.playPause()}
-                disabled={!selectedHit}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white disabled:opacity-40 cursor-pointer"
-              >
-                {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                {playing ? 'Pause' : 'Play Clip'}
-              </button>
-              <button
-                onClick={() => setSelectedIdx((i) => Math.min(mutes.length - 1, i + 1))}
-                disabled={selectedIdx >= mutes.length - 1}
-                className="p-2 rounded-lg bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            {selectedHit && (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-[var(--text-muted)]">Start:</span>
-                <input
-                  type="number"
-                  step={0.025}
-                  value={selectedHit.start}
-                  onChange={(e) => updateEdge('start', Number(e.target.value))}
-                  className="w-24 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2 py-1 text-xs tabular-nums"
-                />
-                <span className="text-[var(--text-muted)]">End:</span>
-                <input
-                  type="number"
-                  step={0.025}
-                  value={selectedHit.end}
-                  onChange={(e) => updateEdge('end', Number(e.target.value))}
-                  className="w-24 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2 py-1 text-xs tabular-nums"
-                />
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
+                  <option value="" disabled>
+                    Recent movies ({queue.length})
+                  </option>
+                  {queue.map((it) => (
+                    <option key={it.movie} value={it.movie}>
+                      {it.approved ? '✓ ' : ''}
+                      {basename(it.movie)} ({it.mutes?.length || 0})
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 disabled={!moviePath}
                 onClick={() => approveItem(moviePath)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] disabled:opacity-40 cursor-pointer"
+                className="h-10 px-4 inline-flex items-center gap-2 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
               >
-                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" />
+                <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
                 Approve
               </button>
               <button
                 disabled={!moviePath || mutes.length === 0}
                 onClick={() => onReapplyMutes(moviePath, mutes)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-40 cursor-pointer"
+                className="h-10 px-4 inline-flex items-center gap-2 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-40 cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw className="w-4 h-4" />
                 Re-Apply Mutes
               </button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        />
 
-        {/* Full Movie Transcript Search + Manual Mute */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Search Full Transcript
-            </h3>
-            <div className="flex gap-2">
-              <input
-                value={searchQ}
-                onChange={(e) => setSearchQ(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && runTranscriptSearch()}
-                placeholder="Type any word or phrase..."
-                className="flex-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)]"
-              />
+        {/* Main DAW Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left: Full-Height Mute Hits List */}
+          <div className="lg:col-span-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3 lg:sticky lg:top-0 lg:max-h-[calc(100vh-210px)]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Mute Hits ({mutes.length})</h2>
               <button
-                disabled={!moviePath || searching}
-                onClick={runTranscriptSearch}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white disabled:opacity-40 cursor-pointer"
+                onClick={refreshQueue}
+                className="text-xs text-[var(--accent)] hover:underline cursor-pointer"
               >
-                {searching ? '...' : 'Find'}
+                Refresh list
               </button>
             </div>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto">
-              {searchHits.map((h, i) => (
-                <div
-                  key={`${h.start}-${i}`}
-                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)]/60 text-[11px]"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[var(--text-muted)] tabular-nums">{formatTime(h.start)}</div>
-                    <div className="truncate">"{h.context}"</div>
-                  </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={hitFilter}
+                onChange={(e) => setHitFilter(e.target.value)}
+                placeholder="Filter hits..."
+                className="h-9 w-full rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] pl-8 pr-3 text-[13px]"
+              />
+            </div>
+
+            {mutes.length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)] italic py-10 text-center px-3">
+                No mute hits loaded yet. Pick a recent movie above or search the transcript on the right.
+              </p>
+            ) : (
+              <div className="space-y-1.5 overflow-y-auto pr-1 flex-1 min-h-[240px]">
+                {filteredHits.map(({ hit: m, idx }) => {
+                  const active = idx === selectedIdx
+                  return (
+                    <div
+                      key={`${m.word}-${m.start}-${idx}`}
+                      onClick={() => setSelectedIdx(idx)}
+                      className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-[13px] cursor-pointer transition border-l-2 ${
+                        active
+                          ? 'bg-[var(--accent)]/15 border-l-[var(--accent)] text-white'
+                          : 'bg-[var(--bg-elevated)]/45 border-l-transparent hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold truncate">{m.word}</span>
+                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-black/30 text-[var(--text-muted)] tabular-nums shrink-0">
+                            {(m.end - m.start).toFixed(2)}s
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--text-muted)] tabular-nums mt-0.5">
+                          {formatTime(m.start)} → {formatTime(m.end)}
+                        </div>
+                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          removeMute(idx)
+                        }}
+                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--danger)]/15 hover:text-[var(--danger)] cursor-pointer opacity-75 group-hover:opacity-100"
+                        title="Remove false positive (Delete)"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Waveform Editor + Tabbed Tools */}
+          <div className="lg:col-span-8 flex flex-col gap-5">
+            {/* Waveform Card */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <h2 className="text-base font-semibold">
+                    {selectedHit ? `Reviewing "${selectedHit.word}"` : 'Waveform Preview'}
+                  </h2>
+                  {selectedHit && (
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
+                      Mute window: {formatTime(selectedHit.start)} – {formatTime(selectedHit.end)} (
+                      {(selectedHit.end - selectedHit.start).toFixed(3)}s)
+                    </p>
+                  )}
+                </div>
+
+                {/* Prominent A/B Switch */}
+                <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1">
                   <button
-                    onClick={() => addMuteHit({ word: h.word, start: Math.max(0, h.start - 0.1), end: h.end + 0.15 })}
-                    className="p-1.5 rounded bg-[var(--accent)]/20 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white cursor-pointer shrink-0"
-                    title="Add to mute list"
+                    onClick={() => setSource('clean')}
+                    className={`h-8 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      source === 'clean'
+                        ? 'bg-[var(--accent)] text-white shadow-sm'
+                        : 'text-[var(--text-muted)] hover:text-white'
+                    }`}
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    Cleaned
+                  </button>
+                  <button
+                    onClick={() => setSource('orig')}
+                    className={`h-8 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      source === 'orig'
+                        ? 'bg-[#f59e0b] text-black shadow-sm'
+                        : 'text-[var(--text-muted)] hover:text-white'
+                    }`}
+                  >
+                    Original
                   </button>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-              <Volume2 className="w-3.5 h-3.5 text-[var(--success)]" />
-              Add Manual Mute
-            </h3>
-            <div className="space-y-2">
-              <input
-                value={manualWord}
-                onChange={(e) => setManualWord(e.target.value)}
-                placeholder="Label (e.g. Custom mute)"
-                className="w-full rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-1.5 text-xs"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  step={0.1}
-                  value={manualStart}
-                  onChange={(e) => setManualStart(e.target.value)}
-                  placeholder="Start (s)"
-                  className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-1.5 text-xs tabular-nums"
-                />
-                <input
-                  type="number"
-                  step={0.1}
-                  value={manualEnd}
-                  onChange={(e) => setManualEnd(e.target.value)}
-                  placeholder="End (s)"
-                  className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 py-1.5 text-xs tabular-nums"
-                />
               </div>
-              <button
-                onClick={() => {
-                  const s = parseFloat(manualStart)
-                  const en = parseFloat(manualEnd)
-                  if (Number.isNaN(s) || Number.isNaN(en) || en <= s) {
-                    onToast('End time must be greater than start time.', 'error')
-                    return
-                  }
-                  addMuteHit({ word: manualWord.trim() || 'manual', start: s, end: en })
-                }}
-                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold bg-[var(--bg-elevated)] hover:bg-[#2a2f3a] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Timestamp Range
-              </button>
+
+              {/* Taller Wavesurfer Canvas + Time Ruler */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px] font-mono text-[var(--text-muted)] px-1 tabular-nums">
+                  <span>{formatTime(clipBounds.start)}</span>
+                  {selectedHit && (
+                    <span className="text-[#ff6961]">
+                      ■ {formatTime(selectedHit.start)} → {formatTime(selectedHit.end)}
+                    </span>
+                  )}
+                  <span>{formatTime(clipBounds.end)}</span>
+                </div>
+
+                <div className="relative rounded-2xl border border-[var(--border-subtle)] bg-[#090a0e] px-3 py-4 select-none">
+                  <div ref={waveContainerRef} className="w-full min-h-[152px]" />
+                  {selectedHit && (
+                    <div
+                      ref={overlayRef}
+                      className="absolute inset-x-3 top-4 bottom-4 pointer-events-none"
+                    >
+                      <div
+                        className="absolute top-0 bottom-0 bg-[#ff453a]/22 border-x-2 border-[#ff453a] shadow-[0_0_24px_rgba(255,69,58,0.18)]"
+                        style={{
+                          left: `${leftPct}%`,
+                          width: `${Math.max(1, rightPct - leftPct)}%`,
+                        }}
+                      >
+                        <div
+                          onMouseDown={(e) => {
+                            e.stopPropagation()
+                            draggingRef.current = 'start'
+                          }}
+                          title="Drag start boundary"
+                          className="pointer-events-auto absolute -left-2.5 top-0 bottom-0 w-5 cursor-ew-resize flex items-center justify-center group"
+                        >
+                          <div className="w-2 h-10 rounded-full bg-[#ff453a] shadow-md group-hover:scale-110 transition" />
+                        </div>
+                        <div
+                          onMouseDown={(e) => {
+                            e.stopPropagation()
+                            draggingRef.current = 'end'
+                          }}
+                          title="Drag end boundary"
+                          className="pointer-events-auto absolute -right-2.5 top-0 bottom-0 w-5 cursor-ew-resize flex items-center justify-center group"
+                        >
+                          <div className="w-2 h-10 rounded-full bg-[#ff453a] shadow-md group-hover:scale-110 transition" />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  {waveLoading && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-2xl text-sm text-[var(--text-secondary)]">
+                      Extracting preview clip...
+                    </div>
+                  )}
+                  {!selectedHit && (
+                    <div className="absolute inset-0 flex items-center justify-center text-sm text-[var(--text-muted)]">
+                      Select a mute hit to inspect its waveform
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Transport & Numeric Boundary Controls */}
+              <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
+                    disabled={selectedIdx <= 0}
+                    className="h-10 w-10 inline-flex items-center justify-center rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
+                    title="Previous hit"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => wsRef.current?.playPause()}
+                    disabled={!selectedHit}
+                    className="h-10 px-5 flex items-center gap-2 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
+                  >
+                    {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                    {playing ? 'Pause' : 'Play Clip'}
+                  </button>
+                  <button
+                    onClick={() => setSelectedIdx((i) => Math.min(mutes.length - 1, i + 1))}
+                    disabled={selectedIdx >= mutes.length - 1}
+                    className="h-10 w-10 inline-flex items-center justify-center rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
+                    title="Next hit (Enter)"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {selectedHit && (
+                  <div className="flex items-center gap-2.5 text-[13px]">
+                    <label className="flex items-center gap-1.5">
+                      <span className="text-[var(--text-muted)]">Start</span>
+                      <input
+                        type="number"
+                        step={0.025}
+                        value={selectedHit.start}
+                        onChange={(e) => updateEdge('start', Number(e.target.value))}
+                        className="h-9 w-28 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2.5 text-[13px] tabular-nums"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <span className="text-[var(--text-muted)]">End</span>
+                      <input
+                        type="number"
+                        step={0.025}
+                        value={selectedHit.end}
+                        onChange={(e) => updateEdge('end', Number(e.target.value))}
+                        className="h-9 w-28 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-2.5 text-[13px] tabular-nums"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Shortcut Hints */}
+              <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center gap-3 flex-wrap text-xs text-[var(--text-muted)]">
+                {[
+                  ['Space', 'Play / Pause'],
+                  ['Tab', 'A/B Compare'],
+                  ['Enter', 'Next'],
+                  ['Del', 'Remove'],
+                  ['[ / ]', 'Nudge Start ±25ms'],
+                  ['Shift + [ / ]', 'Nudge End ±25ms'],
+                ].map(([k, desc]) => (
+                  <span key={k} className="inline-flex items-center gap-1.5">
+                    <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] font-mono text-[10.5px] text-[var(--text-secondary)]">
+                      {k}
+                    </kbd>
+                    <span>{desc}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Tabbed Transcript Search & Manual Mute Card */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+              <div className="inline-flex rounded-xl bg-[var(--bg-elevated)] p-1 border border-[var(--border-subtle)] gap-1">
+                <button
+                  onClick={() => setToolTab('search')}
+                  className={`flex items-center gap-2 h-9 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    toolTab === 'search'
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'text-[var(--text-muted)] hover:text-white'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  Search Full Transcript
+                </button>
+                <button
+                  onClick={() => setToolTab('manual')}
+                  className={`flex items-center gap-2 h-9 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    toolTab === 'manual'
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'text-[var(--text-muted)] hover:text-white'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Add Manual Mute
+                </button>
+              </div>
+
+              {toolTab === 'search' ? (
+                <div className="space-y-3">
+                  <div className="flex gap-2.5">
+                    <input
+                      type="text"
+                      value={searchQ}
+                      onChange={(e) => setSearchQ(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && runTranscriptSearch()}
+                      placeholder="Search any word or phrase across the cached movie transcript..."
+                      className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3.5 text-sm"
+                    />
+                    <button
+                      disabled={!moviePath || searching}
+                      onClick={runTranscriptSearch}
+                      className="h-10 px-5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
+                    >
+                      {searching ? 'Searching...' : 'Search'}
+                    </button>
+                  </div>
+
+                  {searchHits.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] italic py-2">
+                      Find missed profanity or custom phrases without re-transcribing the movie.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {searchHits.map((h, i) => (
+                        <div
+                          key={`${h.start}-${i}`}
+                          className="flex items-center justify-between gap-4 px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)]/60 border border-[var(--border-subtle)]/60"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-mono text-[var(--accent)] tabular-nums">
+                              {formatTime(h.start)} → {formatTime(h.end)}
+                            </div>
+                            <div className="text-[13px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                              “{h.context}”
+                            </div>
+                          </div>
+                          <button
+                            onClick={() =>
+                              addMuteHit({
+                                word: h.word,
+                                start: Math.max(0, h.start - 0.1),
+                                end: h.end + 0.15,
+                              })
+                            }
+                            className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)]/15 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Add
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <label className="sm:col-span-5 space-y-1.5 text-xs">
+                    <span className="text-[var(--text-muted)]">Label</span>
+                    <input
+                      type="text"
+                      value={manualWord}
+                      onChange={(e) => setManualWord(e.target.value)}
+                      placeholder="e.g. Custom mute"
+                      className="w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
+                    />
+                  </label>
+                  <label className="sm:col-span-2 space-y-1.5 text-xs">
+                    <span className="text-[var(--text-muted)]">Start (s)</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      value={manualStart}
+                      onChange={(e) => setManualStart(e.target.value)}
+                      className="w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm tabular-nums"
+                    />
+                  </label>
+                  <label className="sm:col-span-2 space-y-1.5 text-xs">
+                    <span className="text-[var(--text-muted)]">End (s)</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      value={manualEnd}
+                      onChange={(e) => setManualEnd(e.target.value)}
+                      className="w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm tabular-nums"
+                    />
+                  </label>
+                  <button
+                    onClick={() => {
+                      const s = parseFloat(manualStart)
+                      const en = parseFloat(manualEnd)
+                      if (Number.isNaN(s) || Number.isNaN(en) || en <= s) {
+                        onToast('End time must be greater than start time.', 'error')
+                        return
+                      }
+                      addMuteHit({ word: manualWord.trim() || 'manual', start: s, end: en })
+                    }}
+                    className="sm:col-span-3 h-10 flex items-center justify-center gap-1.5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Mute
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
