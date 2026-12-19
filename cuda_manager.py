@@ -136,162 +136,148 @@ def _safe_extract_zip(zip_ref, dest_dir, on_progress=None, is_cancelled=None, on
     return True
 
 
-try:
-    from PyQt5.QtCore import QThread, pyqtSignal
-except Exception:
-    QThread = object
-    pyqtSignal = None
+def install_cuda_libs(on_progress=None, on_status=None, is_cancelled=None):
+    """Download, verify (SHA-256 + PE header), and install NVIDIA CUDA 12 / cuDNN 9 DLLs.
 
+    Returns (ok: bool, message: str).
+    """
+    emit_prog = on_progress or (lambda _p: None)
+    emit_stat = on_status or (lambda _m: None)
+    cancelled = is_cancelled or (lambda: False)
 
-if pyqtSignal is not None:
-    class CudaDownloadThread(QThread):
-        progress = pyqtSignal(int)
-        status = pyqtSignal(str)
-        download_finished = pyqtSignal(bool)
+    work_dir = tempfile.mkdtemp(prefix="mm_cuda_")
+    staging_dir = os.path.join(work_dir, "staging")
+    os.makedirs(staging_dir, exist_ok=True)
+    try:
+        cuda_dir = get_cuda_dir()
+        print(f"DEBUG: CUDA target directory: {cuda_dir}", flush=True)
+        os.makedirs(cuda_dir, exist_ok=True)
 
-        def __init__(self, parent=None, expected_sha256=None):
-            super().__init__(parent)
-            self.expected_sha256 = expected_sha256
+        emit_stat("Resolving official NVIDIA CUDA 12 / cuDNN 9 wheels from PyPI...")
+        emit_prog(2)
+        wheels = []
+        for pkg in NVIDIA_PYPI_PACKAGES:
+            if cancelled():
+                return False, "Cancelled by user."
+            wheels.append((pkg, _resolve_pypi_win_wheel(pkg)))
 
-        def run(self):
-            work_dir = tempfile.mkdtemp(prefix="mm_cuda_")
-            staging_dir = os.path.join(work_dir, "staging")
-            os.makedirs(staging_dir, exist_ok=True)
-            try:
-                cuda_dir = get_cuda_dir()
-                print(f"DEBUG: CUDA target directory: {cuda_dir}", flush=True)
-                os.makedirs(cuda_dir, exist_ok=True)
+        total_all = sum(max(0, w["size"]) for _, w in wheels)
+        downloaded_all = 0
+        last_pct = -1
+        chunk_size = 1024 * 64
+        required_lower = {d.lower() for d in REQUIRED_DLLS}
 
-                self.status.emit("Resolving official NVIDIA CUDA 12 / cuDNN 9 wheels from PyPI...")
-                self.progress.emit(2)
-                wheels = []
-                for pkg in NVIDIA_PYPI_PACKAGES:
-                    if self.isInterruptionRequested():
-                        self.download_finished.emit(False)
-                        return
-                    wheels.append((pkg, _resolve_pypi_win_wheel(pkg)))
+        for idx, (pkg, meta) in enumerate(wheels, 1):
+            if cancelled():
+                return False, "Cancelled by user."
 
-                total_all = sum(max(0, w["size"]) for _, w in wheels)
-                downloaded_all = 0
-                last_pct = -1
-                chunk_size = 1024 * 64
-                required_lower = {d.lower() for d in REQUIRED_DLLS}
+            wheel_path = os.path.join(work_dir, f"{pkg}.whl")
+            pkg_mb = max(1, meta["size"] // (1024 * 1024))
+            emit_stat(f"[{idx}/{len(wheels)}] Downloading {pkg} v{meta['version']} ({pkg_mb} MB)...")
 
-                for idx, (pkg, meta) in enumerate(wheels, 1):
-                    if self.isInterruptionRequested():
-                        self.download_finished.emit(False)
-                        return
+            req = urllib.request.Request(
+                meta["url"],
+                headers={"User-Agent": "MovieMuter-CUDA-Downloader"},
+            )
+            hasher = hashlib.sha256()
+            last_mb_reported = -10
+            pkg_downloaded = 0
 
-                    wheel_path = os.path.join(work_dir, f"{pkg}.whl")
-                    pkg_mb = max(1, meta["size"] // (1024 * 1024))
-                    self.status.emit(f"[{idx}/{len(wheels)}] Downloading {pkg} v{meta['version']} ({pkg_mb} MB)...")
+            with urllib.request.urlopen(req, timeout=30) as response:
+                final_url = response.geturl()
+                if final_url and not _validate_cuda_url(final_url):
+                    raise RuntimeError("CUDA download redirected to an untrusted host.")
+                ctype = (response.info().get("Content-Type") or "").lower()
+                if "text/html" in ctype:
+                    raise RuntimeError(f"Unexpected HTML response downloading {pkg}.")
 
-                    req = urllib.request.Request(
-                        meta["url"],
-                        headers={"User-Agent": "MovieMuter-CUDA-Downloader"},
-                    )
-                    hasher = hashlib.sha256()
-                    last_mb_reported = -10
-                    pkg_downloaded = 0
+                expected_len = int(response.info().get("Content-Length") or meta["size"] or -1)
+                with open(wheel_path, "wb") as out_file:
+                    while True:
+                        if cancelled():
+                            print("DEBUG: CUDA download interrupted by user", flush=True)
+                            return False, "Cancelled by user."
 
-                    with urllib.request.urlopen(req, timeout=30) as response:
-                        final_url = response.geturl()
-                        if final_url and not _validate_cuda_url(final_url):
-                            raise RuntimeError("CUDA download redirected to an untrusted host.")
-                        ctype = (response.info().get("Content-Type") or "").lower()
-                        if "text/html" in ctype:
-                            raise RuntimeError(f"Unexpected HTML response downloading {pkg}.")
+                        chunk = response.read(chunk_size)
+                        if not chunk:
+                            break
+                        out_file.write(chunk)
+                        hasher.update(chunk)
+                        pkg_downloaded += len(chunk)
+                        downloaded_all += len(chunk)
 
-                        expected_len = int(response.info().get("Content-Length") or meta["size"] or -1)
-                        with open(wheel_path, "wb") as out_file:
-                            while True:
-                                if self.isInterruptionRequested():
-                                    print("DEBUG: CUDA download interrupted by user", flush=True)
-                                    self.download_finished.emit(False)
-                                    return
-
-                                chunk = response.read(chunk_size)
-                                if not chunk:
-                                    break
-                                out_file.write(chunk)
-                                hasher.update(chunk)
-                                pkg_downloaded += len(chunk)
-                                downloaded_all += len(chunk)
-
-                                if total_all > 0:
-                                    prog = min(88, 2 + int(downloaded_all * 86 / total_all))
-                                    if prog != last_pct:
-                                        last_pct = prog
-                                        self.progress.emit(prog)
-                                cur_mb = pkg_downloaded // (1024 * 1024)
-                                if cur_mb - last_mb_reported >= 10:
-                                    last_mb_reported = cur_mb
-                                    self.status.emit(
-                                        f"[{idx}/{len(wheels)}] Downloading {pkg}: {cur_mb} MB / {pkg_mb} MB"
-                                    )
-
-                        if expected_len > 0 and pkg_downloaded != expected_len:
-                            raise RuntimeError(
-                                f"Incomplete download for {pkg} ({pkg_downloaded} of {expected_len} bytes)."
+                        if total_all > 0:
+                            prog = min(88, 2 + int(downloaded_all * 86 / total_all))
+                            if prog != last_pct:
+                                last_pct = prog
+                                emit_prog(prog)
+                        cur_mb = pkg_downloaded // (1024 * 1024)
+                        if cur_mb - last_mb_reported >= 10:
+                            last_mb_reported = cur_mb
+                            emit_stat(
+                                f"[{idx}/{len(wheels)}] Downloading {pkg}: {cur_mb} MB / {pkg_mb} MB"
                             )
 
-                    actual_hash = hasher.hexdigest().lower()
-                    if actual_hash != meta["sha256"]:
-                        raise RuntimeError(f"SHA-256 verification failed for {pkg}! Download aborted for safety.")
+                if expected_len > 0 and pkg_downloaded != expected_len:
+                    raise RuntimeError(
+                        f"Incomplete download for {pkg} ({pkg_downloaded} of {expected_len} bytes)."
+                    )
 
-                    self.status.emit(f"[{idx}/{len(wheels)}] Extracting DLLs from {pkg}...")
-                    if not zipfile.is_zipfile(wheel_path):
-                        raise RuntimeError(f"Downloaded wheel for {pkg} is not a valid archive.")
+            actual_hash = hasher.hexdigest().lower()
+            if actual_hash != meta["sha256"]:
+                raise RuntimeError(f"SHA-256 verification failed for {pkg}! Download aborted for safety.")
 
-                    with zipfile.ZipFile(wheel_path, "r") as zip_ref:
-                        ok = _safe_extract_zip(
-                            zip_ref,
-                            staging_dir,
-                            is_cancelled=self.isInterruptionRequested,
-                            only_filenames=required_lower,
-                        )
-                        if not ok:
-                            self.download_finished.emit(False)
-                            return
+            emit_stat(f"[{idx}/{len(wheels)}] Extracting DLLs from {pkg}...")
+            if not zipfile.is_zipfile(wheel_path):
+                raise RuntimeError(f"Downloaded wheel for {pkg} is not a valid archive.")
 
-                    # Free temp wheel immediately to save disk space
-                    try:
-                        os.remove(wheel_path)
-                    except OSError:
-                        pass
+            with zipfile.ZipFile(wheel_path, "r") as zip_ref:
+                ok = _safe_extract_zip(
+                    zip_ref,
+                    staging_dir,
+                    is_cancelled=cancelled,
+                    only_filenames=required_lower,
+                )
+                if not ok:
+                    return False, "Cancelled by user."
 
-                self.progress.emit(92)
-                self.status.emit("Verifying CUDA & cuDNN DLL integrity...")
+            try:
+                os.remove(wheel_path)
+            except OSError:
+                pass
 
-                # Verify all required DLLs exist and have valid Windows PE ('MZ') headers
-                found_dlls = {}
-                for root, _, files in os.walk(staging_dir):
-                    for fn in files:
-                        for req_dll in REQUIRED_DLLS:
-                            if fn.lower() == req_dll.lower():
-                                full_p = os.path.join(root, fn)
-                                with open(full_p, "rb") as fcheck:
-                                    if fcheck.read(2) != b"MZ":
-                                        raise RuntimeError(f"Extracted {req_dll} is not a valid Windows DLL.")
-                                found_dlls[req_dll] = full_p
+        emit_prog(92)
+        emit_stat("Verifying CUDA & cuDNN DLL integrity...")
 
-                missing = [d for d in REQUIRED_DLLS if d not in found_dlls]
-                if missing:
-                    raise RuntimeError(f"Downloaded NVIDIA wheels are missing required DLLs: {', '.join(missing)}")
+        found_dlls = {}
+        for root, _, files in os.walk(staging_dir):
+            for fn in files:
+                for req_dll in REQUIRED_DLLS:
+                    if fn.lower() == req_dll.lower():
+                        full_p = os.path.join(root, fn)
+                        with open(full_p, "rb") as fcheck:
+                            if fcheck.read(2) != b"MZ":
+                                raise RuntimeError(f"Extracted {req_dll} is not a valid Windows DLL.")
+                        found_dlls[req_dll] = full_p
 
-                # Atomic copy of verified DLLs into persistent cuda_dir
-                for dll_name, src_path in found_dlls.items():
-                    dst_path = os.path.join(cuda_dir, dll_name)
-                    shutil.copy2(src_path, dst_path + ".tmp")
-                    os.replace(dst_path + ".tmp", dst_path)
+        missing = [d for d in REQUIRED_DLLS if d not in found_dlls]
+        if missing:
+            raise RuntimeError(f"Downloaded NVIDIA wheels are missing required DLLs: {', '.join(missing)}")
 
-                print("DEBUG: Official NVIDIA CUDA/cuDNN DLL installation verified & complete", flush=True)
-                self.progress.emit(100)
-                self.status.emit("CUDA 12 / cuDNN 9 installed successfully!")
-                self.download_finished.emit(True)
-            except Exception as e:
-                print(f"CUDA DOWNLOAD ERROR: {e}", flush=True)
-                self.status.emit(f"Error: {str(e)}")
-                self.download_finished.emit(False)
-            finally:
-                shutil.rmtree(work_dir, ignore_errors=True)
+        for dll_name, src_path in found_dlls.items():
+            dst_path = os.path.join(cuda_dir, dll_name)
+            shutil.copy2(src_path, dst_path + ".tmp")
+            os.replace(dst_path + ".tmp", dst_path)
+
+        print("DEBUG: Official NVIDIA CUDA/cuDNN DLL installation verified & complete", flush=True)
+        emit_prog(100)
+        msg = "CUDA 12 / cuDNN 9 installed successfully!"
+        emit_stat(msg)
+        return True, msg
+    except Exception as e:
+        print(f"CUDA DOWNLOAD ERROR: {e}", flush=True)
+        msg = f"Error: {e}"
+        emit_stat(msg)
+        return False, msg
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
