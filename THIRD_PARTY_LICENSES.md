@@ -1,6 +1,6 @@
 # Third-Party Licenses & Attributions
 
-MovieMuter Pro is licensed under the **GNU General Public License v3.0** (see [LICENSE](LICENSE)) and builds upon the following open-source libraries, AI models, and external tools.
+MovieMuter Pro v4.0 is licensed under the **MIT License** (see [LICENSE](LICENSE)). With PyQt5 removed in v4.0, all bundled Python and JavaScript dependencies use permissive licenses.
 
 ---
 
@@ -8,16 +8,34 @@ MovieMuter Pro is licensed under the **GNU General Public License v3.0** (see [L
 
 | Package | License | Project URL |
 | :--- | :--- | :--- |
-| **PyQt5** | GNU GPL v3.0 | https://www.riverbankcomputing.com/software/pyqt/ |
+| **FastAPI** | MIT License | https://fastapi.tiangolo.com/ |
+| **Uvicorn** | BSD-3-Clause License | https://www.uvicorn.org/ |
+| **websockets** | BSD-3-Clause License | https://github.com/python-websockets/websockets |
+| **Pydantic** | MIT License | https://docs.pydantic.dev/ |
+| **pywebview** | BSD-3-Clause License | https://pywebview.flowrl.com/ |
+| **pythonnet** | MIT License | https://github.com/pythonnet/pythonnet |
 | **faster-whisper** | MIT License | https://github.com/SYSTRAN/faster-whisper |
 | **CTranslate2** | MIT License | https://github.com/OpenNMT/CTranslate2 |
 | **onnxruntime** | MIT License | https://github.com/microsoft/onnxruntime |
 | **NumPy** | BSD-3-Clause License | https://numpy.org/ |
 | **PyAV (`av`)** | BSD-3-Clause License | https://github.com/PyAV-Org/PyAV |
 | **huggingface_hub** | Apache-2.0 License | https://github.com/huggingface/huggingface_hub |
+| **hf_xet** | Apache-2.0 License | https://github.com/huggingface/xet-core |
 | **tokenizers** | Apache-2.0 License | https://github.com/huggingface/tokenizers |
 | **packaging** | Apache-2.0 / BSD-2-Clause | https://github.com/pypa/packaging |
 | **PyInstaller** *(build)* | GPL-2.0 with Bootloader Exception | https://pyinstaller.org/ |
+
+---
+
+## Frontend JavaScript Dependencies
+
+| Package | License | Project URL |
+| :--- | :--- | :--- |
+| **React & React DOM** | MIT License | https://react.dev/ |
+| **Vite** | MIT License | https://vite.dev/ |
+| **Tailwind CSS** | MIT License | https://tailwindcss.com/ |
+| **wavesurfer.js** | BSD-3-Clause License | https://wavesurfer.xyz/ |
+| **lucide-react** | ISC License | https://lucide.dev/ |
 
 ---
 
@@ -38,6 +56,6 @@ MovieMuter Pro is licensed under the **GNU General Public License v3.0** (see [L
 
 | Component | License | Notes |
 | :--- | :--- | :--- |
-| **FFmpeg / FFprobe / FFplay** | GNU GPL v3.0 / LGPL v2.1+ | Installed separately by the user (e.g., via `winget install Gyan.FFmpeg`) and invoked as an external CLI process. https://ffmpeg.org/ |
-| **NVIDIA CUDA & cuDNN Runtime Libraries** | NVIDIA Software License Agreement | Not committed to this repository. Optional GPU libraries are installed locally by the user into `%LOCALAPPDATA%\MovieMuter\cuda_libs` solely for local CUDA acceleration on NVIDIA GPUs. |
+| **FFmpeg / FFprobe / FFplay** | GNU GPL v3.0 / LGPL v2.1+ | Installed separately by the user (e.g., via `winget install Gyan.FFmpeg`) and invoked as an external CLI process (not statically linked). https://ffmpeg.org/ |
+| **NVIDIA CUDA & cuDNN Runtime Libraries** | NVIDIA Software License Agreement | Not committed to this repository. Optional GPU libraries are downloaded on demand from official PyPI NVIDIA wheels into `%LOCALAPPDATA%\MovieMuter\cuda_libs` solely for local CUDA acceleration on NVIDIA GPUs. |
 | **Inno Setup** *(Windows installer compiler)* | Inno Setup License (Modified BSD) | https://jrsoftware.org/isinfo.php |

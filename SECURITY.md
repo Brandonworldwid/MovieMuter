@@ -6,8 +6,8 @@ Only the latest release on `main` receives security and bug fixes.
 
 | Version | Supported |
 | :--- | :---: |
-| `3.3.x` | Yes |
-| `< 3.3.0` | No |
+| `4.0.x` | Yes |
+| `< 4.0.0` | No |
 
 ## Privacy & Local-First Design
 

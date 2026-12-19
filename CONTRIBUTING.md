@@ -4,20 +4,27 @@ Thank you for your interest in contributing to **MovieMuter Pro**!
 
 ## Development Setup
 
-1. Install **Python 3.10+** (64-bit) and **FFmpeg** (`winget install Gyan.FFmpeg`).
-2. Clone the repository and create a virtual environment:
+1. Install **Python 3.10+** (64-bit), **Node.js 20+**, and **FFmpeg** (`winget install Gyan.FFmpeg`).
+2. Clone the repository and install Python dependencies:
    ```powershell
    git clone https://github.com/Brandonworldwid/MovieMuter.git
    cd MovieMuter
    python -m venv venv
    .\venv\Scripts\activate
    pip install -r requirements.txt
-   pip install pyflakes
    ```
-3. Run the application from source:
+3. Build the React frontend:
    ```powershell
-   python gui_muter.py
+   cd frontend
+   npm ci
+   npm run build
+   cd ..
    ```
+4. Run the desktop app (`pywebview` + FastAPI):
+   ```powershell
+   python app.py
+   ```
+   *(Or run headless web mode via `python app.py --server --host 127.0.0.1 --port 8765`.)*
 
 ## Code Quality & Testing Checklist
 
@@ -25,30 +32,36 @@ Before opening a pull request, please verify:
 
 1. **Zero lint warnings:**
    ```powershell
-   python -m pyflakes *.py
+   python -m pyflakes app.py *.py backend\*.py
    ```
 2. **All tests pass:**
    ```powershell
-   python -m unittest discover -s tests -v
+   python tests/test_backend_api.py
+   python tests/test_v3_regressions.py
+   python tests/test_fuzzy_hardening.py
+   python tests/test_v32_features.py --ci
    ```
-   *(GPU/HTDemucs integration tests auto-skip when CUDA or local HTDemucs weights are unavailable.)*
-3. **Version sync check** (if touching `version.json` or `MovieMuter_Setup.iss`):
+3. **Frontend compiles cleanly:**
+   ```powershell
+   cd frontend
+   npm run build
+   ```
+4. **Version sync check** (if touching `version.json` or `MovieMuter_Setup.iss`):
    ```powershell
    python sync_version.py --check
    ```
-4. **No personal paths or secrets:** Never commit `settings.json`, `Logs/`, local drive paths, media files, API keys, or webhooks.
+5. **No personal paths or secrets:** Never commit `settings.json`, `Logs/`, local drive paths, media files, API keys, or webhooks.
 
 ## Architecture Overview
 
-- `gui_muter.py` — Main PyQt5 application, Verify Mutes dialog, Batch/Watch Folder UI, and Smart Renamer UI.
-- `main_muter.py` — End-to-end 4-step pipeline orchestrator (Extract → Transcribe → Mute/Remux → Clip Verification).
-- `step1_extract.py` — FFmpeg audio extraction with PTS sync and surround center-channel validation.
-- `step2_transcribe.py` — Isolated CUDA/CPU `faster-whisper` (`BatchedInferencePipeline`) worker with chunked STFT.
-- `step3_mute.py` — Word hunting, fuzzy/allowlist engine, FFmpeg filtergraph builder, and subtitle auto-censoring.
+- `app.py` — Desktop (`pywebview` / Edge WebView2) and headless (`--server`) entrypoint.
+- `backend/` — FastAPI REST + WebSocket server (`api.py`), background `JobManager` (`jobs.py`), OS dialog bridge (`native_bridge.py`), and Pydantic schemas (`schemas.py`).
+- `frontend/` — React + TypeScript + Tailwind CSS v4 + Wavesurfer.js single-page UI (compiled to static assets bundled inside the installer).
+- `main_muter.py`, `step1_extract.py`, `step2_transcribe.py`, `step3_mute.py` — Core 4-step audio extraction, GPU-batched Whisper transcription, word matching, FFmpeg mute/remux, and verification pipeline.
 - `demucs_worker.py` & `vocal_separator.py` — Isolated HTDemucs streaming vocal extraction & multi-version vocal-only muting.
-- `subtitle_*.py` — Subtitle generation, censoring, and transcript-based timing alignment.
-- `engine_shared.py` — Shared cross-module utilities, FFmpeg/CUDA path resolution, and process management.
+- `subtitle_*.py` — Subtitle generation, censoring, and RANSAC timing alignment.
+- `smart_renamer.py`, `watch_folder.py`, `engine_shared.py` — Media renaming, watch-folder filtering, and shared cross-module utilities.
 
 ## Licensing
 
-By contributing to MovieMuter Pro, you agree that your contributions will be licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)).
+By contributing to MovieMuter Pro, you agree that your contributions will be licensed under the **MIT License** ([LICENSE](LICENSE)).
