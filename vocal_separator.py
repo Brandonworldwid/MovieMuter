@@ -613,145 +613,138 @@ def mute_vocals_track(
     )
 
 
-try:
-    from PyQt5.QtCore import QThread as _QThread, pyqtSignal as _pyqtSignal
-except Exception:
-    _QThread = None
-    _pyqtSignal = None
-
-if _QThread is not None and _pyqtSignal is not None:
-    class DemucsInstallThread(_QThread):
-        """1-click installer creating %LOCALAPPDATA%\\MovieMuter\\ai_runtime with PyTorch + Demucs."""
-        status = _pyqtSignal(str)
-        progress = _pyqtSignal(int)
-        install_finished = _pyqtSignal(bool, str)
-
-        def _run_interruptible(self, cmd, env, timeout_sec=1200):
-            """Run a pip/venv subprocess with cooperative cancellation polling."""
-            import time as _t
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env=env,
-                creationflags=engine_shared.SUBPROCESS_FLAGS,
-            )
-            t0 = _t.time()
-            while proc.poll() is None:
-                if self.isInterruptionRequested() or (_t.time() - t0) > timeout_sec:
-                    try:
-                        proc.terminate()
-                        proc.wait(timeout=3)
-                    except Exception:
-                        try:
-                            proc.kill()
-                        except Exception:
-                            pass
-                    return -1, "Cancelled or timed out."
-                self.msleep(250)
-            out = ""
+def _run_interruptible_cmd(cmd, env, is_cancelled, timeout_sec=1200):
+    """Run a pip/venv subprocess with cooperative cancellation polling."""
+    import time as _t
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        creationflags=engine_shared.SUBPROCESS_FLAGS,
+    )
+    t0 = _t.time()
+    while proc.poll() is None:
+        if is_cancelled() or (_t.time() - t0) > timeout_sec:
             try:
-                out = proc.stdout.read() or ""
+                proc.terminate()
+                proc.wait(timeout=3)
             except Exception:
-                pass
-            return proc.returncode, out
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            return -1, "Cancelled or timed out."
+        _t.sleep(0.25)
+    out = ""
+    try:
+        out = proc.stdout.read() or ""
+    except Exception:
+        pass
+    return proc.returncode, out
 
-        def _pick_base_python(self, rt_dir):
-            """Prefer Python 3.12 / 3.11 / 3.10 (full PyTorch CUDA wheel support) and skip ai_runtime itself."""
-            rt_norm = os.path.normcase(os.path.abspath(rt_dir))
-            cands = [
-                c for c in _candidate_python_executables()
-                if os.path.isfile(c) and not os.path.normcase(os.path.abspath(c)).startswith(rt_norm)
-            ]
-            def _rank(p):
-                pl = p.lower()
-                for idx, tag in enumerate(("python312", "3.12", "python311", "3.11", "python310", "3.10", "python313", "3.13")):
-                    if tag in pl:
-                        return idx
-                return 50
-            cands.sort(key=_rank)
-            return cands[0] if cands else None
 
-        def run(self):
-            try:
-                rt_dir = os.path.join(engine_shared.get_appdata_dir(), "ai_runtime")
-                rt_py = os.path.join(rt_dir, "Scripts", "python.exe")
-                base_py = self._pick_base_python(rt_dir)
-                if not base_py and not os.path.isfile(rt_py):
-                    self.install_finished.emit(
-                        False,
-                        "No local Python 3.10–3.12 interpreter was found.\n"
-                        "Install Python 3.12 from python.org (or winget install Python.Python.3.12) and retry.",
-                    )
-                    return
+def _pick_base_python(rt_dir):
+    """Prefer Python 3.12 / 3.11 / 3.10 (full PyTorch CUDA wheel support) and skip ai_runtime itself."""
+    rt_norm = os.path.normcase(os.path.abspath(rt_dir))
+    cands = [
+        c for c in _candidate_python_executables()
+        if os.path.isfile(c) and not os.path.normcase(os.path.abspath(c)).startswith(rt_norm)
+    ]
 
-                env = _clean_subprocess_env()
+    def _rank(p):
+        pl = p.lower()
+        for idx, tag in enumerate(("python312", "3.12", "python311", "3.11", "python310", "3.10", "python313", "3.13")):
+            if tag in pl:
+                return idx
+        return 50
 
-                self.progress.emit(10)
-                if not os.path.isfile(rt_py):
-                    self.status.emit(f"Creating isolated AI runtime at {rt_dir}...")
-                    rc, out = self._run_interruptible([base_py, "-m", "venv", rt_dir], env, timeout_sec=180)
-                    if self.isInterruptionRequested():
-                        self.install_finished.emit(False, "Cancelled.")
-                        return
-                    if rc != 0 or not os.path.isfile(rt_py):
-                        self.install_finished.emit(False, f"Failed creating venv:\n{out[-400:]}")
-                        return
+    cands.sort(key=_rank)
+    return cands[0] if cands else None
 
-                self.progress.emit(30)
-                self.status.emit("Installing PyTorch CUDA (this may take a few minutes)...")
-                rc, out = self._run_interruptible(
-                    [
-                        rt_py, "-m", "pip", "install", "--upgrade",
-                        "torch", "torchaudio",
-                        "--index-url", "https://download.pytorch.org/whl/cu128",
-                    ],
-                    env,
-                    timeout_sec=1200,
-                )
-                if self.isInterruptionRequested():
-                    self.install_finished.emit(False, "Cancelled.")
-                    return
-                if rc != 0:
-                    self.status.emit("CUDA wheel unavailable for this Python; trying standard PyTorch...")
-                    rc, out = self._run_interruptible(
-                        [rt_py, "-m", "pip", "install", "--upgrade", "torch", "torchaudio"],
-                        env,
-                        timeout_sec=1200,
-                    )
-                    if self.isInterruptionRequested():
-                        self.install_finished.emit(False, "Cancelled.")
-                        return
-                    if rc != 0:
-                        self.install_finished.emit(False, f"PyTorch install failed:\n{out[-400:]}")
-                        return
 
-                self.progress.emit(75)
-                self.status.emit("Installing Demucs 4.1.0, safetensors, and SciPy...")
-                rc2, out2 = self._run_interruptible(
-                    [rt_py, "-m", "pip", "install", "--upgrade", "demucs==4.1.0", "safetensors", "scipy"],
-                    env,
-                    timeout_sec=600,
-                )
-                if self.isInterruptionRequested():
-                    self.install_finished.emit(False, "Cancelled.")
-                    return
-                if rc2 != 0:
-                    self.install_finished.emit(False, f"Demucs install failed:\n{out2[-400:]}")
-                    return
+def install_htdemucs_runtime(on_progress=None, on_status=None, is_cancelled=None):
+    """1-click installer creating %LOCALAPPDATA%\\MovieMuter\\ai_runtime with PyTorch + Demucs.
 
-                self.progress.emit(95)
-                self.status.emit("Verifying HTDemucs AI Engine...")
-                clear_status_cache()
-                st = get_status(force_refresh=True)
-                self.progress.emit(100)
-                if st.get("available"):
-                    gpu_txt = f" ({st['gpu_name']})" if st.get("gpu_name") else " (CPU)"
-                    self.install_finished.emit(True, f"HTDemucs AI Engine installed successfully{gpu_txt}!")
-                else:
-                    self.install_finished.emit(False, "Installation finished, but runtime verification failed.")
-            except Exception as e:
-                self.install_finished.emit(False, str(e))
+    Returns (ok: bool, message: str).
+    """
+    emit_prog = on_progress or (lambda _p: None)
+    emit_stat = on_status or (lambda _m: None)
+    cancelled = is_cancelled or (lambda: False)
+
+    try:
+        rt_dir = os.path.join(engine_shared.get_appdata_dir(), "ai_runtime")
+        rt_py = os.path.join(rt_dir, "Scripts", "python.exe")
+        base_py = _pick_base_python(rt_dir)
+        if not base_py and not os.path.isfile(rt_py):
+            return (
+                False,
+                "No local Python 3.10–3.12 interpreter was found.\n"
+                "Install Python 3.12 from python.org (or winget install Python.Python.3.12) and retry.",
+            )
+
+        env = _clean_subprocess_env()
+
+        emit_prog(10)
+        if not os.path.isfile(rt_py):
+            emit_stat(f"Creating isolated AI runtime at {rt_dir}...")
+            rc, out = _run_interruptible_cmd([base_py, "-m", "venv", rt_dir], env, cancelled, timeout_sec=180)
+            if cancelled():
+                return False, "Cancelled."
+            if rc != 0 or not os.path.isfile(rt_py):
+                return False, f"Failed creating venv:\n{out[-400:]}"
+
+        emit_prog(30)
+        emit_stat("Installing PyTorch CUDA (this may take a few minutes)...")
+        rc, out = _run_interruptible_cmd(
+            [
+                rt_py, "-m", "pip", "install", "--upgrade",
+                "torch", "torchaudio",
+                "--index-url", "https://download.pytorch.org/whl/cu128",
+            ],
+            env,
+            cancelled,
+            timeout_sec=1200,
+        )
+        if cancelled():
+            return False, "Cancelled."
+        if rc != 0:
+            emit_stat("CUDA wheel unavailable for this Python; trying standard PyTorch...")
+            rc, out = _run_interruptible_cmd(
+                [rt_py, "-m", "pip", "install", "--upgrade", "torch", "torchaudio"],
+                env,
+                cancelled,
+                timeout_sec=1200,
+            )
+            if cancelled():
+                return False, "Cancelled."
+            if rc != 0:
+                return False, f"PyTorch install failed:\n{out[-400:]}"
+
+        emit_prog(75)
+        emit_stat("Installing Demucs 4.1.0, safetensors, and SciPy...")
+        rc2, out2 = _run_interruptible_cmd(
+            [rt_py, "-m", "pip", "install", "--upgrade", "demucs==4.1.0", "safetensors", "scipy"],
+            env,
+            cancelled,
+            timeout_sec=600,
+        )
+        if cancelled():
+            return False, "Cancelled."
+        if rc2 != 0:
+            return False, f"Demucs install failed:\n{out2[-400:]}"
+
+        emit_prog(95)
+        emit_stat("Verifying HTDemucs AI Engine...")
+        clear_status_cache()
+        st = get_status(force_refresh=True)
+        emit_prog(100)
+        if st.get("available"):
+            gpu_txt = f" ({st['gpu_name']})" if st.get("gpu_name") else " (CPU)"
+            return True, f"HTDemucs AI Engine installed successfully{gpu_txt}!"
+        return False, "Installation finished, but runtime verification failed."
+    except Exception as e:
+        return False, str(e)
