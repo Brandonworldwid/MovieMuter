@@ -1,0 +1,50 @@
+# Python & build artifacts
+venv/
+.venv/
+dist/
+build/
+Output/
+Backups/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local user data, media & scratch files
+.vscode/
+*.code-workspace
+settings.json
+Logs/
+Clean Movies/
+projects/
+test file/
+scratch/
+.tmp.driveupload/
+tests/*.png
+
+# Binaries, archives & media extensions
+*.exe
+*.dll
+*.zip
+*.log
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.wmv
+*.m4v
+*.ts
+*.wav
+*.m4a
+*.ac3
+*.eac3
+*.flac
+*.mp3
+*.ogg
+*.opus
+*.mka
+*.srt
+*.vtt
+*.ass
+*.ssa
+temp_*.txt
+temp_*.json

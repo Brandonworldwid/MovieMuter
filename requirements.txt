@@ -1,0 +1,15 @@
+# Core runtime dependencies for MovieMuter Pro v3.3.0
+PyQt5==5.15.11
+faster-whisper==1.2.1
+ctranslate2==4.7.1
+onnxruntime==1.24.4
+numpy==2.4.4
+av==17.0.0
+huggingface_hub==1.10.2
+hf_xet>=1.1.0
+tokenizers==0.22.2
+packaging==26.0
+
+# Build / packaging & linting
+pyinstaller==6.19.0
+pyflakes>=3.2.0

@@ -1,0 +1,40 @@
+name: MovieMuter CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  lint-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyflakes
+
+      - name: Verify version.json and MovieMuter_Setup.iss are synced
+        run: python sync_version.py --check
+
+      - name: Run pyflakes static analysis
+        run: python -m pyflakes (Get-ChildItem *.py | ForEach-Object { $_.FullName })
+
+      - name: Run core regression & feature tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python tests/test_v3_regressions.py
+          python tests/test_fuzzy_hardening.py
+          python tests/test_v32_features.py --ci
+          python tests/check_settings.py
