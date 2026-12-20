@@ -1,23 +1,18 @@
 {
-    "version": "4.0.0",
-    "release_date": "2026-12-19",
-    "notes": "Complete desktop UI rewrite: replaced PyQt5 with a fast, modern React + TypeScript + Tailwind + Wavesurfer.js frontend powered by a local FastAPI backend and pywebview (Edge WebView2) — dramatically smaller installer, zero Qt5 crashes, interactive draggable waveform Verify Studio, full-movie transcript search, 1-click Smart Renamer undo, headless --server mode, and MIT License",
+    "version": "4.0.1",
+    "release_date": "2026-12-20",
+    "notes": "Hotfix release resolving the Verify Studio Re-Apply Mutes crash, preserving edition and audio track metadata with chronological hit sorting, and improving hybrid subtitle cross-check accuracy on punctuation-heavy and multi-subtitle MKVs.",
     "improvements": [
-        "Replaced PyQt5 (~7,600 lines) with a modern React + TypeScript + Tailwind CSS v4 frontend running inside pywebview (Edge WebView2) on top of a local FastAPI + WebSocket backend",
-        "Removed PyQt5 completely, switching MovieMuter Pro from GNU GPL v3.0 to the permissive MIT License",
-        "New interactive Verify Studio powered by Wavesurfer.js with draggable start/end mute boundary handles, instant Cleaned vs Original A/B toggle (Tab), rapid keyboard shortcuts (Space, Enter, Delete, [ / ]), and direct WAV clip streaming (no ffplay subprocesses)",
-        "Added Full-Movie Transcript Search inside Verify Studio to find and add any missed word or phrase without re-transcribing",
-        "Redesigned Muter dashboard with a compact media header, Audio Censor Engine cards (HTDemucs / Standard FFmpeg / Center-Only), preset & word toggle chips with hit counts, multi-version edition selectors, 4-step pipeline indicator, and collapsible live Console Log drawer",
-        "Added 1-Click Undo Last Rename in Smart Renamer backed by rename_history.json",
-        "Added headless --server mode (python app.py --server) so the exact same UI can be used over LAN or from a browser",
-        "Added Cached Whisper Models inventory inside Settings -> AI & Runtimes alongside 1-click CUDA 12/cuDNN 9 and HTDemucs installers",
-        "Decoupled cuda_manager, vocal_separator, update_checker, subtitle_aligner, and watch_folder from QThread into clean callback-based Python helpers"
+        "Sort detected mute hits chronologically when saving to verification_queue.json and loading in Verify Studio so subtitle cross-check hits appear in timeline order",
+        "Preserve edition and audio_track_index metadata per movie in verification_queue.json and restore both when switching movies or re-applying mutes in Verify Studio",
+        "Smart text subtitle track selector skips PGS, [Forced], and [SDH] tracks in favor of full dialogue subtitles for both hybrid cross-check and auto-censoring",
+        "Increased FFmpeg embedded subtitle extraction timeout from 30s to 120s so large MKV files on HDD complete cross-checking reliably"
     ],
     "bug_fixes": [
-        "Eliminated all Qt5Core.dll / QThread lifetime crash hazards by moving all workers onto daemon threads with WebSocket event streaming",
-        "Fixed /api/health treating missing FFmpeg tuple ([null, null]) as truthy by returning explicit boolean ffmpeg status",
-        "Guarded None stdout/stderr and disabled uvicorn default log_config so windowed pythonw.exe and PyInstaller console=False builds start cleanly",
-        "Fixed .gitignore global *.ts video rule accidentally ignoring TypeScript source files under frontend/"
+        "Fixed Verify Studio Re-Apply Mutes crashing with \"could not convert string to float: 'word'\" caused by custom_mutes dicts being unpacked as tuples",
+        "Fixed hybrid subtitle cross-check suppressing missed words like 'Jesus!' when Whisper muted a different word within 3.5 seconds",
+        "Fixed subtitle tokenization missing words joined by em-dashes, en-dashes, slashes, ellipses, or non-target hyphens (e.g. 'Oh—Jesus...Christ! Fuck!')",
+        "Stripped trailing ' (sub)' suffixes in build_silence_chains so subtitle-detected 'jesus', 'christ', and 'jesus christ' hits skip fade ramps just like Whisper hits"
     ],
     "known_issues": []
 }
