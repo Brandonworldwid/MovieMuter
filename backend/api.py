@@ -20,6 +20,7 @@ import cuda_manager
 import engine_shared
 import express_mode
 import main_muter
+import model_manager
 import smart_renamer
 import subtitle_aligner
 import subtitle_censor
@@ -31,6 +32,8 @@ from backend.schemas import (
     DiscordTestRequest,
     MediaProbeRequest,
     MediaServerTestRequest,
+    ModelDeleteRequest,
+    ModelDownloadRequest,
     MuteRequest,
     OpenPathRequest,
     PresetSaveRequest,
@@ -192,6 +195,36 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
     @app.post("/api/runtime/htdemucs/install")
     def runtime_htdemucs_install():
         if not jobs.start_htdemucs_install():
+            raise HTTPException(status_code=409, detail="Another job is currently running.")
+        return {"started": True}
+
+    @app.get("/api/models/catalog")
+    def models_catalog():
+        return model_manager.list_model_catalog()
+
+    @app.post("/api/models/download")
+    def models_download(req: ModelDownloadRequest):
+        if not model_manager.get_model_spec(req.model_id):
+            raise HTTPException(status_code=400, detail=f"Unknown model id: {req.model_id}")
+        if not jobs.start_model_download(req.model_id, cache_dir=req.cache_dir):
+            raise HTTPException(status_code=409, detail="Another job is currently running.")
+        return {"started": True}
+
+    @app.post("/api/models/delete")
+    def models_delete(req: ModelDeleteRequest):
+        if jobs.busy:
+            raise HTTPException(status_code=409, detail="Cannot delete models while a job is running.")
+        try:
+            res = model_manager.delete_cached_model(model_id=req.model_id, path=req.path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not res.get("deleted"):
+            raise HTTPException(status_code=404, detail="Cached model not found.")
+        return {"ok": True, **res, "catalog": model_manager.list_model_catalog()}
+
+    @app.post("/api/runtime/benchmark")
+    def runtime_benchmark():
+        if not jobs.start_hardware_benchmark():
             raise HTTPException(status_code=409, detail="Another job is currently running.")
         return {"started": True}
 

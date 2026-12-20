@@ -50,6 +50,8 @@ const EMPTY_JOB: JobState = {
   batch_index: 0,
   batch_total: 0,
   last_error: '',
+  model_download: null,
+  benchmark_result: null,
   logs: [],
   watch_pending: 0,
 }
@@ -131,6 +133,15 @@ export default function App() {
           setJob((prev) => ({ ...prev, step: evt.step, eta_label: evt.eta_label ?? prev.eta_label }))
         } else if (evt.type === 'status') {
           setJob((prev) => ({ ...prev, status_text: evt.status_text || prev.status_text }))
+        } else if (evt.type === 'model_download') {
+          setJob((prev) => ({
+            ...prev,
+            model_download: evt.data,
+            progress: evt.progress ?? prev.progress,
+            eta_label: evt.eta_label ?? prev.eta_label,
+          }))
+        } else if (evt.type === 'benchmark_result') {
+          setJob((prev) => ({ ...prev, benchmark_result: evt.result }))
         } else if (evt.type === 'counts') {
           setJob((prev) => ({ ...prev, word_counts: evt.word_counts || {} }))
         } else if (evt.type === 'mutes_reset') {
@@ -166,12 +177,18 @@ export default function App() {
             progress: evt.ok ? 100 : prev.progress,
             status_text: evt.message || (evt.ok ? 'Done' : 'Stopped'),
             eta_label: '',
+            model_download: null,
             output_file: evt.output_file || prev.output_file,
             word_counts: evt.word_counts || prev.word_counts,
             detected_mutes: evt.detected_mutes || prev.detected_mutes,
+            benchmark_result: evt.benchmark_result || prev.benchmark_result,
           }))
           if (evt.installer_path) setInstallerPath(evt.installer_path)
-          if (evt.job_type === 'cuda_install' || evt.job_type === 'htdemucs_install') {
+          if (
+            evt.job_type === 'cuda_install' ||
+            evt.job_type === 'htdemucs_install' ||
+            evt.job_type === 'model_download'
+          ) {
             api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})
             api.get<HealthInfo>('/api/health').then(setHealth).catch(() => {})
           }
@@ -527,6 +544,7 @@ export default function App() {
               onInstallCuda={() => api.post('/api/runtime/cuda/install').catch((e) => toast(e.message, 'error'))}
               onInstallDemucs={() => api.post('/api/runtime/htdemucs/install').catch((e) => toast(e.message, 'error'))}
               onRefreshRuntime={() => api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})}
+              onCancel={cancelJob}
               onCheckUpdates={checkUpdates}
               onToast={toast}
             />

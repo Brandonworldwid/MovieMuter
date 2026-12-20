@@ -48,6 +48,67 @@ export interface MuteHit {
   end: number
 }
 
+export interface ModelCatalogItem {
+  id: string
+  kind: 'whisper' | 'htdemucs' | string
+  name: string
+  repo_id: string
+  description: string
+  est_size_mb: number
+  installed: boolean
+  size_mb: number
+  path: string
+}
+
+export interface ModelCatalogResponse {
+  models: ModelCatalogItem[]
+  extra_models: ModelCatalogItem[]
+  total_cached_mb: number
+  whisper_cache_dir: string
+  htdemucs_cache_dir: string
+  hf_xet_available: boolean
+}
+
+export interface ModelDownloadProgress {
+  model_id: string
+  name: string
+  downloaded_mb: number
+  total_mb: number
+  speed_mbps: number
+  pct: number
+  eta_sec: number
+  hf_xet: boolean
+}
+
+export interface BenchmarkResult {
+  hardware: {
+    cpu_name: string
+    cpu_cores: number
+    ram_total_gb: number
+    ram_free_gb: number
+    gpu_name: string
+    vram_total_gb: number
+    vram_free_gb: number
+    cuda_installed: boolean
+    ct2_cuda_count: number
+    ct2_cuda_types: string[]
+    htdemucs_available: boolean
+    htdemucs_cuda: boolean
+    hf_xet_available: boolean
+  }
+  stft_realtime_x: number
+  ffmpeg_realtime_x: number
+  benchmark_model: string
+  whisper_realtime_x: number
+  est_2hr_movie_min: number
+  note: string
+  tier: string
+  compute_type: string
+  batch_size: number
+  recommended: Partial<SettingsMap>
+  summary: string
+}
+
 export interface JobState {
   busy: boolean
   job_type: string
@@ -63,6 +124,8 @@ export interface JobState {
   batch_index: number
   batch_total: number
   last_error: string
+  model_download?: ModelDownloadProgress | null
+  benchmark_result?: BenchmarkResult | null
   logs: string[]
   watch_pending: number
 }

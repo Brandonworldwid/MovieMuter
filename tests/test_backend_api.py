@@ -255,6 +255,18 @@ def main():
                 str(pj),
             )
 
+            # 12. Model & Cache Manager API validation
+            r_cat = client.get("/api/models/catalog", headers=headers)
+            check(
+                "models_catalog_ok",
+                r_cat.status_code == 200 and len(r_cat.json().get("models", [])) >= 6,
+                str(r_cat.text),
+            )
+            r_bad_dl = client.post("/api/models/download", headers=headers, json={"model_id": "nonexistent-model"})
+            check("models_download_rejects_unknown_id", r_bad_dl.status_code == 400, f"status={r_bad_dl.status_code}")
+            r_bad_del = client.post("/api/models/delete", headers=headers, json={"path": work})
+            check("models_delete_rejects_unsafe_path", r_bad_del.status_code == 400, f"status={r_bad_del.status_code}")
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)
