@@ -1,18 +1,14 @@
 {
-    "version": "4.0.1",
+    "version": "4.0.2",
     "release_date": "2026-12-20",
-    "notes": "Hotfix release resolving the Verify Studio Re-Apply Mutes crash, preserving edition and audio track metadata with chronological hit sorting, and improving hybrid subtitle cross-check accuracy on punctuation-heavy and multi-subtitle MKVs.",
+    "notes": "Hotfix release eliminating 2x-3x duplicate mute hits in Verify Studio and verification_queue.json caused by Step 4 verification re-emitting hits and redo passes stacking onto prior passes.",
     "improvements": [
-        "Sort detected mute hits chronologically when saving to verification_queue.json and loading in Verify Studio so subtitle cross-check hits appear in timeline order",
-        "Preserve edition and audio_track_index metadata per movie in verification_queue.json and restore both when switching movies or re-applying mutes in Verify Studio",
-        "Smart text subtitle track selector skips PGS, [Forced], and [SDH] tracks in favor of full dialogue subtitles for both hybrid cross-check and auto-censoring",
-        "Increased FFmpeg embedded subtitle extraction timeout from 30s to 120s so large MKV files on HDD complete cross-checking reliably"
+        "Added tolerance-based deduplication (50ms window) in JobManager and verification_queue.json so shared hits across multi-version tracks are listed only once",
+        "Emitted [MUTES_RESET] at the start of each apply_censor pass and wired it through WebSocket events so Verify Studio only shows hits applied to the final output"
     ],
     "bug_fixes": [
-        "Fixed Verify Studio Re-Apply Mutes crashing with \"could not convert string to float: 'word'\" caused by custom_mutes dicts being unpacked as tuples",
-        "Fixed hybrid subtitle cross-check suppressing missed words like 'Jesus!' when Whisper muted a different word within 3.5 seconds",
-        "Fixed subtitle tokenization missing words joined by em-dashes, en-dashes, slashes, ellipses, or non-target hyphens (e.g. 'Oh—Jesus...Christ! Fuck!')",
-        "Stripped trailing ' (sub)' suffixes in build_silence_chains so subtitle-detected 'jesus', 'christ', and 'jesus christ' hits skip fade ramps just like Whisper hits"
+        "Fixed Step 4 verification calling hunt_target_words without suppressing stdout, which duplicated every Whisper [MUTE_JSON] hit even when verification passed with zero leaks",
+        "Fixed Step 4 wide-mode redo passes stacking onto the initial pass's detected_mutes (causing 2x subtitle hits and 3x Whisper hits in Verify Studio)"
     ],
     "known_issues": []
 }
