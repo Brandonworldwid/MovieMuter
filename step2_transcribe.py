@@ -320,6 +320,31 @@ def transcribe_audio(audio_path, output_json_path, device="cuda", model_name="ba
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--download-model":
+        import model_manager
+        _dl_code = model_manager.download_model_worker(
+            sys.argv[2],
+            sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None,
+        )
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        sys.exit(_dl_code)
+
+    if len(sys.argv) >= 2 and sys.argv[1] == "--benchmark":
+        import model_manager
+        _bm_code = model_manager.run_benchmark_worker()
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        if _bm_code == 0:
+            os._exit(0)
+        sys.exit(_bm_code)
+
     # Called as a subprocess:
     # python step2_transcribe.py <audio_path> <output_json> [device] [model_name] [extraction_mode]
     _audio = sys.argv[1] if len(sys.argv) > 1 else "temp_audio.wav"

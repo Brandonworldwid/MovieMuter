@@ -230,3 +230,13 @@ class UpdateDownloadRequest(BaseModel):
 class OpenPathRequest(BaseModel):
     path: str
     reveal: bool = False
+
+
+class ModelDownloadRequest(BaseModel):
+    model_id: str
+    cache_dir: Optional[str] = None
+
+
+class ModelDeleteRequest(BaseModel):
+    model_id: Optional[str] = None
+    path: Optional[str] = None

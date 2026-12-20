@@ -238,6 +238,8 @@ class JobManager:
         self.batch_index: int = 0
         self.batch_total: int = 0
         self.last_error: str = ""
+        self.model_download: Optional[Dict[str, Any]] = None
+        self.benchmark_result: Optional[Dict[str, Any]] = None
 
         # ETA tracking state
         self._duration_sec: float = 0.0
@@ -268,6 +270,8 @@ class JobManager:
                 "batch_index": self.batch_index,
                 "batch_total": self.batch_total,
                 "last_error": self.last_error,
+                "model_download": dict(self.model_download) if isinstance(self.model_download, dict) else None,
+                "benchmark_result": dict(self.benchmark_result) if isinstance(self.benchmark_result, dict) else None,
                 "logs": list(self.logs),
                 "watch_pending": len(self._watch_pending),
             }
@@ -429,6 +433,44 @@ class JobManager:
                 pass
             return
 
+        if line.startswith("[MODEL_DL] "):
+            try:
+                data = json.loads(line.split(" ", 1)[1])
+                if isinstance(data, dict):
+                    pct = max(0, min(100, int(data.get("pct", 0))))
+                    spd = float(data.get("speed_mbps") or 0.0)
+                    eta_s = int(data.get("eta_sec") or 0)
+                    eta_parts = []
+                    if spd > 0:
+                        eta_parts.append(f"{spd:.1f} MB/s")
+                    if eta_s > 0 and pct < 100:
+                        eta_parts.append(self._fmt_eta(eta_s))
+                    eta_str = " · ".join(eta_parts)
+                    with self._lock:
+                        self.model_download = data
+                        self.progress = pct
+                        self.eta_label = eta_str
+                    self.hub.publish({
+                        "type": "model_download",
+                        "data": data,
+                        "progress": pct,
+                        "eta_label": eta_str,
+                    })
+            except Exception:
+                pass
+            return
+
+        if line.startswith("[BENCHMARK_JSON] "):
+            try:
+                data = json.loads(line.split(" ", 1)[1])
+                if isinstance(data, dict):
+                    with self._lock:
+                        self.benchmark_result = data
+                    self.hub.publish({"type": "benchmark_result", "result": data})
+            except Exception:
+                pass
+            return
+
         if line.startswith("[PROMPT_REDO] "):
             try:
                 n = int(line.split(" ", 1)[1].strip())
@@ -472,6 +514,10 @@ class JobManager:
                 self.prompt_redo = 0
             if job_type == "analyze":
                 self.word_counts = {}
+            if job_type == "model_download":
+                self.model_download = None
+            if job_type == "benchmark":
+                self.benchmark_result = None
             self._cancel_event.clear()
         self._reset_live_log(f"Job: {job_type} | Target: {movie}")
         self.hub.publish({"type": "job_start", "job_type": job_type, "movie": movie, "status_text": status_text})
@@ -484,6 +530,7 @@ class JobManager:
             self.job_type = "idle"
             self.status_text = message or ("Complete" if ok else "Stopped")
             self.eta_label = ""
+            self.model_download = None
             if ok:
                 self.progress = 100
             elif message:
@@ -498,6 +545,7 @@ class JobManager:
                 "detected_mutes": list(self.detected_mutes),
                 "prompt_redo": self.prompt_redo,
                 "current_movie": self.current_movie,
+                "benchmark_result": dict(self.benchmark_result) if isinstance(self.benchmark_result, dict) else None,
             }
             if extra:
                 snap.update(extra)
@@ -685,6 +733,116 @@ class JobManager:
         return True
 
     # ── Runtime & Update Jobs ───────────────────────────────────────────────
+    def _worker_cmd_prefix(self) -> List[str]:
+        if getattr(sys, "frozen", False):
+            return [os.path.join(os.path.dirname(sys.executable), "transcribe_worker.exe")]
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        return [sys.executable, os.path.join(root_dir, "step2_transcribe.py")]
+
+    def start_model_download(self, model_id: str, cache_dir: Optional[str] = None) -> bool:
+        if not self._begin_job("model_download", model_id, f"Downloading {model_id}..."):
+            return False
+
+        def _work() -> None:
+            ok = False
+            msg = ""
+            try:
+                cmd = self._worker_cmd_prefix() + ["--download-model", model_id]
+                if cache_dir:
+                    cmd.append(cache_dir)
+                env = os.environ.copy()
+                env["PYTHONUNBUFFERED"] = "1"
+                env["PYTHONIOENCODING"] = "utf-8"
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    env=env,
+                    creationflags=engine_shared.SUBPROCESS_FLAGS,
+                )
+                engine_shared.register_active_process(proc)
+                try:
+                    assert proc.stdout is not None
+                    for ln in proc.stdout:
+                        s = ln.rstrip("\r").strip()
+                        if s:
+                            self._handle_engine_line(s)
+                    proc.wait()
+                finally:
+                    engine_shared.clear_active_process(proc)
+
+                ok = (not self._cancel_event.is_set()) and proc.returncode == 0
+                if ok:
+                    msg = f"Downloaded {model_id}."
+                elif self._cancel_event.is_set():
+                    msg = f"Cancelled download of {model_id}."
+                else:
+                    msg = f"Download of {model_id} failed (exit code {proc.returncode})."
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg, {"model_id": model_id})
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
+    def start_hardware_benchmark(self) -> bool:
+        if not self._begin_job("benchmark", "", "Running 15s Auto-Tune Hardware Benchmark..."):
+            return False
+
+        def _work() -> None:
+            ok = False
+            msg = ""
+            try:
+                cmd = self._worker_cmd_prefix() + ["--benchmark"]
+                env = os.environ.copy()
+                env["PYTHONUNBUFFERED"] = "1"
+                env["PYTHONIOENCODING"] = "utf-8"
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    env=env,
+                    creationflags=engine_shared.SUBPROCESS_FLAGS,
+                )
+                engine_shared.register_active_process(proc)
+                try:
+                    assert proc.stdout is not None
+                    for ln in proc.stdout:
+                        s = ln.rstrip("\r").strip()
+                        if s:
+                            self._handle_engine_line(s)
+                    proc.wait()
+                finally:
+                    engine_shared.clear_active_process(proc)
+
+                ok = (not self._cancel_event.is_set()) and (proc.returncode == 0 or self.benchmark_result is not None)
+                if ok:
+                    msg = "Hardware benchmark complete."
+                elif self._cancel_event.is_set():
+                    msg = "Benchmark cancelled."
+                else:
+                    msg = f"Benchmark failed (exit code {proc.returncode})."
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg)
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
     def start_cuda_install(self) -> bool:
         if not self._begin_job("cuda_install", "", "Installing NVIDIA CUDA 12 / cuDNN 9..."):
             return False
