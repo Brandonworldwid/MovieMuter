@@ -19,17 +19,26 @@ import type { MuteHit, TranscriptMatch, VerifyQueueItem } from '../lib/types'
 interface VerifyStudioPageProps {
   currentMovie: string
   currentOutput: string
+  currentEdition?: string
   initialMutes: MuteHit[]
   audioTrackIndex: number
-  onReapplyMutes: (movie: string, mutes: MuteHit[]) => void
+  onReapplyMutes: (
+    movie: string,
+    mutes: MuteHit[],
+    opts?: { edition?: string; audioTrackIndex?: number }
+  ) => void
   onToast: (msg: string, kind?: 'info' | 'success' | 'error') => void
 }
 
 const PAD_SEC = 1.6
 
+const sortMutesChronologically = (items: MuteHit[]) =>
+  [...items].sort((a, b) => a.start - b.start || a.end - b.end)
+
 export function VerifyStudioPage({
   currentMovie,
   currentOutput,
+  currentEdition,
   initialMutes,
   audioTrackIndex,
   onReapplyMutes,
@@ -38,7 +47,9 @@ export function VerifyStudioPage({
   const [queue, setQueue] = useState<VerifyQueueItem[]>([])
   const [moviePath, setMoviePath] = useState(currentMovie)
   const [outputPath, setOutputPath] = useState(currentOutput)
-  const [mutes, setMutes] = useState<MuteHit[]>(initialMutes)
+  const [edition, setEdition] = useState(currentEdition || '')
+  const [trackIdx, setTrackIdx] = useState(audioTrackIndex)
+  const [mutes, setMutes] = useState<MuteHit[]>(() => sortMutesChronologically(initialMutes))
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [hitFilter, setHitFilter] = useState('')
   const [source, setSource] = useState<'clean' | 'orig'>('clean')
@@ -73,8 +84,11 @@ export function VerifyStudioPage({
   useEffect(() => {
     if (currentMovie && !moviePath) setMoviePath(currentMovie)
     if (currentOutput && !outputPath) setOutputPath(currentOutput)
-    if (initialMutes.length > 0 && mutes.length === 0) setMutes(initialMutes)
-  }, [currentMovie, currentOutput, initialMutes, moviePath, outputPath, mutes.length])
+    if (currentEdition && !edition) setEdition(currentEdition)
+    if (initialMutes.length > 0 && mutes.length === 0) {
+      setMutes(sortMutesChronologically(initialMutes))
+    }
+  }, [currentMovie, currentOutput, currentEdition, initialMutes, moviePath, outputPath, edition, mutes.length])
 
   const filteredHits = useMemo(() => {
     const q = hitFilter.trim().toLowerCase()
@@ -126,7 +140,7 @@ export function VerifyStudioPage({
       path: activeClipPath,
       start: clipBounds.start,
       end: clipBounds.end,
-      audioIndex: audioTrackIndex,
+      audioIndex: trackIdx,
     })
     ws.load(url)
     wsRef.current = ws
@@ -135,7 +149,7 @@ export function VerifyStudioPage({
       ws.destroy()
       wsRef.current = null
     }
-  }, [activeClipPath, selectedIdx, source, audioTrackIndex, clipBounds.start, clipBounds.end])
+  }, [activeClipPath, selectedIdx, source, trackIdx, clipBounds.start, clipBounds.end])
 
   const updateEdge = useCallback(
     (which: 'start' | 'end', val: number) => {
@@ -217,7 +231,7 @@ export function VerifyStudioPage({
     try {
       const res = await api.post<{ matches: TranscriptMatch[]; error?: string }>(
         '/api/verify/transcript/search',
-        { movie: moviePath, audio_track_index: audioTrackIndex, query: searchQ.trim() }
+        { movie: moviePath, audio_track_index: trackIdx, query: searchQ.trim() }
       )
       setSearchHits(res.matches || [])
       if (res.error) onToast(res.error, 'info')
@@ -243,7 +257,11 @@ export function VerifyStudioPage({
     if (!item) return
     setMoviePath(item.movie)
     setOutputPath(item.output_file)
-    setMutes(item.mutes || [])
+    setEdition(item.edition || '')
+    if (typeof item.audio_track_index === 'number') {
+      setTrackIdx(item.audio_track_index)
+    }
+    setMutes(sortMutesChronologically(item.mutes || []))
     setSelectedIdx(0)
   }
 
@@ -307,7 +325,12 @@ export function VerifyStudioPage({
               </button>
               <button
                 disabled={!moviePath || mutes.length === 0}
-                onClick={() => onReapplyMutes(moviePath, mutes)}
+                onClick={() =>
+                  onReapplyMutes(moviePath, mutes, {
+                    edition: edition || undefined,
+                    audioTrackIndex: trackIdx,
+                  })
+                }
                 className="h-10 px-4 inline-flex items-center gap-2 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-40 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />

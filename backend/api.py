@@ -280,7 +280,11 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
     def jobs_mute(req: MuteRequest):
         if not os.path.isfile(req.movie):
             raise HTTPException(status_code=404, detail="Movie file not found.")
-        cmutes = [m.model_dump() for m in req.custom_mutes] if req.custom_mutes else None
+        cmutes = (
+            [(float(m.start), float(m.end), m.word) for m in req.custom_mutes]
+            if req.custom_mutes is not None
+            else None
+        )
         vtracks = [v.model_dump() for v in req.version_tracks] if req.version_tracks else None
         started = jobs.start_mute(
             movie=req.movie,

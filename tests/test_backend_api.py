@@ -163,6 +163,53 @@ def main():
             r_undo = client.post("/api/renamer/undo", headers=headers)
             check("renamer_undo_ok", r_undo.status_code == 200 and os.path.isfile(ren_src) and not os.path.exists(dst_expected))
 
+            # 9. Verify Studio Re-Apply Mutes (custom_mutes dicts -> tuples, edition & audio_track_index saved)
+            import time
+            client.put(
+                "/api/settings",
+                headers=headers,
+                json={"updates": {"vocal_only_mute": False, "enable_verification": False, "hybrid_subtitle_crosscheck": False, "auto_censor_subtitles": False, "export_edl_report": False}},
+            )
+            r_reapply = client.post(
+                "/api/jobs/mute",
+                headers=headers,
+                json={
+                    "movie": src_mkv,
+                    "audio_track_index": 0,
+                    "edition": "DreamClean",
+                    "custom_mutes": [
+                        {"word": "manual_late", "start": 1.6, "end": 2.1},
+                        {"word": "jesus", "start": 0.5, "end": 1.2},
+                    ],
+                },
+            )
+            check("reapply_mutes_started", r_reapply.status_code == 200, str(r_reapply.text))
+            deadline = time.time() + 30.0
+            final_state = {}
+            while time.time() < deadline:
+                st = client.get("/api/jobs/state", headers=headers).json()
+                if not st.get("busy"):
+                    final_state = st
+                    break
+                time.sleep(0.15)
+            check(
+                "reapply_mutes_succeeded_no_word_float_error",
+                bool(final_state.get("output_file")) and os.path.isfile(final_state.get("output_file", "")) and not final_state.get("last_error"),
+                str(final_state),
+            )
+            q_res = client.get("/api/verify/queue", headers=headers).json().get("items", [])
+            q_match = next((x for x in q_res if x.get("movie") == src_mkv), None)
+            check(
+                "reapply_mutes_saves_sorted_queue_metadata",
+                bool(q_match)
+                and q_match.get("edition") == "DreamClean"
+                and q_match.get("audio_track_index") == 0
+                and len(q_match.get("mutes", [])) == 2
+                and q_match["mutes"][0]["word"] == "jesus"
+                and q_match["mutes"][1]["word"] == "manual_late",
+                str(q_match),
+            )
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)

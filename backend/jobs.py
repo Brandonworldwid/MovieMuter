@@ -562,7 +562,7 @@ class JobManager:
         words: Optional[List[str]] = None,
         edition: Optional[str] = None,
         series_info: Optional[Dict[str, Any]] = None,
-        custom_mutes: Optional[List[Dict[str, Any]]] = None,
+        custom_mutes: Optional[List[Any]] = None,
         version_tracks: Optional[List[Dict[str, Any]]] = None,
         backup_audio: Optional[bool] = None,
         batch_movies: Optional[List[str]] = None,
@@ -597,7 +597,7 @@ class JobManager:
                         if t_idx < 0:
                             tracks = engine_shared.probe_audio_tracks(mov)
                             t_idx = engine_shared.select_best_audio_track(tracks, cfg.get("language", "en"))
-                        mode = "full" if len(targets) > 1 and not custom_mutes else "mute"
+                        mode = "full" if len(targets) > 1 and custom_mutes is None else "mute"
                         res = main_muter.process_movie(
                             mov,
                             mode=mode,
@@ -612,7 +612,18 @@ class JobManager:
                         )
                         if not res:
                             return False
-                        self.add_verification_entry(mov, self.output_file, list(self.detected_mutes), edition or "")
+                        with self._lock:
+                            self.detected_mutes.sort(
+                                key=lambda m: (float(m.get("start", 0.0)), float(m.get("end", 0.0)))
+                            )
+                            sorted_mutes = list(self.detected_mutes)
+                        self.add_verification_entry(
+                            mov,
+                            self.output_file,
+                            sorted_mutes,
+                            edition or "",
+                            audio_track_index=max(0, t_idx),
+                        )
                     return True
 
                 ok = bool(self._run_with_stdout_capture(_exec))
@@ -926,14 +937,26 @@ class JobManager:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(items, f, indent=2)
 
-    def add_verification_entry(self, movie: str, output_file: str, mutes: List[Dict[str, Any]], edition: str = "") -> None:
+    def add_verification_entry(
+        self,
+        movie: str,
+        output_file: str,
+        mutes: List[Dict[str, Any]],
+        edition: str = "",
+        audio_track_index: int = 0,
+    ) -> None:
         items = self.load_verification_queue()
         items = [x for x in items if x.get("movie") != movie]
+        sorted_mutes = sorted(
+            mutes,
+            key=lambda m: (float(m.get("start", 0.0)), float(m.get("end", 0.0))),
+        )
         items.insert(0, {
             "movie": movie,
             "output_file": output_file,
-            "mutes": mutes,
+            "mutes": sorted_mutes,
             "edition": edition,
+            "audio_track_index": int(audio_track_index),
             "approved": False,
             "timestamp": time.strftime("%Y-%m-%d %H:%M"),
         })

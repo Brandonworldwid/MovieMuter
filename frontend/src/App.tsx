@@ -290,13 +290,18 @@ export default function App() {
     }
   }
 
-  const reapplyMutes = async (movie: string, mutes: MuteHit[]) => {
+  const reapplyMutes = async (
+    movie: string,
+    mutes: MuteHit[],
+    opts?: { edition?: string; audioTrackIndex?: number }
+  ) => {
     setPage('muter')
     setLogOpen(true)
     try {
       await api.post('/api/jobs/mute', {
         movie,
-        audio_track_index: selectedTrack,
+        audio_track_index: opts?.audioTrackIndex ?? selectedTrack,
+        edition: opts?.edition ?? (activePreset === 'Custom' ? null : activePreset),
         custom_mutes: mutes,
       })
     } catch (err: any) {
@@ -487,6 +492,7 @@ export default function App() {
             <VerifyStudioPage
               currentMovie={media?.path || job.current_movie}
               currentOutput={job.output_file}
+              currentEdition={activePreset === 'Custom' ? '' : activePreset}
               initialMutes={job.detected_mutes}
               audioTrackIndex={selectedTrack}
               onReapplyMutes={reapplyMutes}

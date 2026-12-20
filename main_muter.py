@@ -699,8 +699,8 @@ def process_movie(
                 else []
             )
             verify_regions = []
-            if custom_mutes:
-                verify_regions = [(float(s), float(e), str(p)) for s, e, p in custom_mutes]
+            if custom_mutes is not None:
+                verify_regions = step3_mute.normalize_custom_mutes(custom_mutes)
             elif _json_file_is_valid(temp_json):
                 try:
                     with open(temp_json, "r", encoding="utf-8") as _vf:

@@ -255,6 +255,35 @@ def build_filtergraph(
     return f"{src}{af_chain}[{out_label}]"
 
 
+def normalize_custom_mutes(custom_mutes):
+    """Normalize custom mute entries from dicts or tuples into sorted (start, end, word) tuples."""
+    if not custom_mutes:
+        return []
+    normalized = []
+    for item in custom_mutes:
+        try:
+            if isinstance(item, dict):
+                s = float(item["start"])
+                e = float(item["end"])
+                w = item.get("word")
+                if w is None:
+                    w = item.get("phrase")
+            elif isinstance(item, (tuple, list)) and len(item) >= 2:
+                s = float(item[0])
+                e = float(item[1])
+                w = item[2] if len(item) >= 3 else "custom"
+            else:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        s = max(0.0, s)
+        if e <= s:
+            continue
+        normalized.append((s, e, str(w or "custom")))
+    normalized.sort(key=lambda r: (r[0], r[1]))
+    return normalized
+
+
 def merge_mute_regions(mute_regions, gap_tolerance=0.05):
     """Sort and merge overlapping or nearly-adjacent mute regions."""
     if not mute_regions:
@@ -319,7 +348,10 @@ def build_silence_chains(mute_regions, fade_duration, mute_mode):
                 t_e = round(end, 3)
                 l0.append(f"between(t,{t_s},{t_e})")
 
-                if phrase in no_fade_phrases or fade_duration <= 0:
+                phrase_key = str(phrase or "").strip().lower()
+                if phrase_key.endswith(" (sub)"):
+                    phrase_key = phrase_key[:-6].strip()
+                if phrase_key in no_fade_phrases or fade_duration <= 0:
                     continue
 
                 # Compute safe outer fade-in / fade-out durations without encroaching on neighbor mutes.
@@ -1083,13 +1115,14 @@ def apply_censor(
         return _cached_sub_streams
 
     if custom_mutes is not None:
+        norm_mutes = normalize_custom_mutes(custom_mutes)
         if wide_mode:
             mute_regions = [
-                (max(0.0, float(s) - 0.25), float(e) + 0.20, w)
-                for s, e, w in custom_mutes
+                (max(0.0, s - 0.25), e + 0.20, w)
+                for s, e, w in norm_mutes
             ]
         else:
-            mute_regions = list(custom_mutes)
+            mute_regions = norm_mutes
         active_raw_words_for_subs = list(custom_words or cfg.get("filter_words", []))
         print(f"Using {len(mute_regions)} custom/edited mutes directly.", flush=True)
         for start_time, end_time, matched_display in mute_regions:
