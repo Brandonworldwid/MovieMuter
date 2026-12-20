@@ -44,6 +44,7 @@ jobs:
       - name: Run backend & core regression tests
         run: |
           python tests/test_backend_api.py
+          python tests/test_express_mode.py
           python tests/test_v3_regressions.py
           python tests/test_fuzzy_hardening.py
           python tests/test_v32_features.py --ci

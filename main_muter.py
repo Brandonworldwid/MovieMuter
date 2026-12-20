@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import engine_shared
+import express_mode as _express_mode
 
 from step1_extract import extract_audio
 import step3_mute
@@ -340,6 +341,7 @@ def process_movie(
     audio_track_index=0,
     version_tracks=None,
     backup_audio=False,
+    express_mode=None,
 ):
     engine_shared.reset_cancel()
     settings_path = engine_shared.get_settings_path()
@@ -431,6 +433,19 @@ def process_movie(
             p_hash = hashlib.sha1(prompt_setting.encode("utf-8", "ignore")).hexdigest()[:8]
             _mode_parts.append(f"p={p_hash}")
         extraction_mode = "+".join(_mode_parts)
+        use_express = (
+            bool(cfg.get("subtitle_express_mode", False))
+            if express_mode is None
+            else bool(express_mode)
+        )
+        allowlist_enabled = bool(cfg.get("allowlist_enabled", True))
+        allowlist_phrases = (
+            cfg.get("allowlist_phrases", engine_shared.DEFAULT_ALLOWLIST_PHRASES)
+            if allowlist_enabled
+            else None
+        )
+        candidate_words_all = _express_mode.collect_all_candidate_words(cfg, custom_words=custom_words)
+        express_tag = f"express+w={_express_mode.words_signature(candidate_words_all)}+{extraction_mode}"
 
         # Build the output path
         _, extension = os.path.splitext(target_movie)
@@ -512,9 +527,14 @@ def process_movie(
                     print("Skipping slow AI transcription phase...", flush=True)
                     print(f"[PROGRESS] {transcribe_range[1]}", flush=True)
                     cache_valid = True
+                elif cache_model == whisper_model and use_express and cache_extraction == express_tag:
+                    print(f"Found persistent Express transcript (model: {cache_model}): {persistent_json}", flush=True)
+                    print("Skipping Express AI transcription phase...", flush=True)
+                    print(f"[PROGRESS] {transcribe_range[1]}", flush=True)
+                    cache_valid = True
                 else:
                     if cache_model == whisper_model:
-                        print(f"Transcript used '{cache_extraction}' extraction, now '{extraction_mode}'. Re-transcribing...", flush=True)
+                        print(f"Transcript used '{cache_extraction}' extraction, now '{express_tag if use_express else extraction_mode}'. Re-transcribing...", flush=True)
                     elif cache_model:
                         print(f"Model changed ({cache_model} -> {whisper_model}). Re-transcribing...", flush=True)
                     else:
@@ -524,7 +544,173 @@ def process_movie(
                     except Exception:
                         pass
 
+            express_succeeded = False
             if not cache_valid:
+                if use_express and not engine_shared.is_cancelled():
+                    segs, sub_err = _express_mode.load_subtitle_segments_for_express(
+                        target_movie,
+                        work_dir,
+                        lang_code=lang_setting,
+                        pre_probed_subs=media_info.get("subtitle_streams"),
+                    )
+                    if engine_shared.is_cancelled():
+                        return False
+                    if sub_err:
+                        print(f"INFO: Express Mode — {sub_err} Falling back to full Whisper analysis.", flush=True)
+                    else:
+                        scan = _express_mode.find_flagged_subtitle_windows(
+                            segs,
+                            candidate_words_all,
+                            allowlist_phrases=allowlist_phrases,
+                            total_duration=total_duration,
+                        )
+                        if scan.get("fallback_reason"):
+                            print(
+                                f"INFO: Express Mode — {scan['fallback_reason']} Falling back to full Whisper analysis.",
+                                flush=True,
+                            )
+                        elif not scan.get("windows"):
+                            print(
+                                f"INFO: Express Mode scanned {len(segs)} subtitle cues — "
+                                f"0 target words found across all presets! Skipping Whisper.",
+                                flush=True,
+                            )
+                            empty_payload = {
+                                "whisper_model": whisper_model,
+                                "extraction": express_tag,
+                                "express_mode": True,
+                                "express_windows": 0,
+                                "express_audio_sec": 0.0,
+                                "words": [],
+                            }
+                            tmp_json_out = temp_json + ".tmp"
+                            with open(tmp_json_out, "w", encoding="utf-8") as _ef:
+                                json.dump(empty_payload, _ef, indent=2)
+                                _ef.flush()
+                                try:
+                                    os.fsync(_ef.fileno())
+                                except Exception:
+                                    pass
+                            os.replace(tmp_json_out, temp_json)
+                            print(f"[PROGRESS] {transcribe_range[1]}", flush=True)
+                            print(f"Transcription complete. Saved to: {persistent_json}", flush=True)
+                            express_succeeded = True
+                        else:
+                            print(
+                                f"INFO: Express Mode — scanning {len(scan['windows'])} clipped window(s) "
+                                f"({scan['total_clip_sec']:.1f}s vs {total_duration:.0f}s full movie)...",
+                                flush=True,
+                            )
+                            print("[PROGRESS] 6", flush=True)
+                            clip_ok = False
+                            clip_map = []
+                            if will_use_htdemucs:
+                                exp_stereo_wav = os.path.join(work_dir, "express_stereo_44k.wav")
+                                s_ok, s_map = _express_mode.extract_express_clips_wav(
+                                    target_movie,
+                                    exp_stereo_wav,
+                                    scan["windows"],
+                                    stream_index=audio_track_index,
+                                    stereo_for_demucs=True,
+                                    isolate_center=False,
+                                    dialogue_boost=dialogue_boost,
+                                    audio_start_time=audio_start_time,
+                                )
+                                if s_ok and not engine_shared.is_cancelled():
+                                    print("[PROGRESS] 10", flush=True)
+                                    dem_ok = vocal_separator.separate_vocals(
+                                        exp_stereo_wav,
+                                        temp_wav,
+                                        target_sr=16000,
+                                        progress_range=(10, 14),
+                                    )
+                                    if dem_ok:
+                                        clip_ok = True
+                                        clip_map = s_map
+                                    else:
+                                        print("INFO: Express Mode — HTDemucs vocal extraction failed; falling back to mono clip extraction.", flush=True)
+                            if not clip_ok and not engine_shared.is_cancelled():
+                                clip_ok, clip_map = _express_mode.extract_express_clips_wav(
+                                    target_movie,
+                                    temp_wav,
+                                    scan["windows"],
+                                    stream_index=audio_track_index,
+                                    stereo_for_demucs=False,
+                                    isolate_center=isolate_center,
+                                    dialogue_boost=dialogue_boost,
+                                    audio_start_time=audio_start_time,
+                                )
+                            if engine_shared.is_cancelled():
+                                return False
+                            if not clip_ok or not clip_map:
+                                print("INFO: Express Mode — clip extraction failed. Falling back to full Whisper analysis.", flush=True)
+                            else:
+                                print("[PROGRESS] 14", flush=True)
+                                print("[STEP] 2", flush=True)
+                                print("Express Mode: transcribing flagged clips with Whisper AI...", flush=True)
+                                print("[PROGRESS] 15", flush=True)
+                                express_raw_json = os.path.join(work_dir, "express_raw.json")
+                                exp_tr_ok, exp_rc = run_transcription(
+                                    temp_wav,
+                                    express_raw_json,
+                                    device="cuda",
+                                    whisper_model=whisper_model,
+                                    extraction_mode=express_tag,
+                                    progress_range=transcribe_range,
+                                )
+                                if not exp_tr_ok and not engine_shared.is_cancelled() and exp_rc != engine_shared.EXIT_HOST_OOM:
+                                    print("INFO: Retrying Express transcription on CPU...", flush=True)
+                                    exp_tr_ok, _ = run_transcription(
+                                        temp_wav,
+                                        express_raw_json,
+                                        device="cpu",
+                                        whisper_model=whisper_model,
+                                        extraction_mode=express_tag,
+                                        progress_range=transcribe_range,
+                                    )
+                                if engine_shared.is_cancelled():
+                                    return False
+                                if exp_tr_ok and _json_file_is_valid(express_raw_json):
+                                    with open(express_raw_json, "r", encoding="utf-8") as _rf:
+                                        _raw_obj = json.load(_rf)
+                                    _raw_words = _raw_obj.get("words", []) if isinstance(_raw_obj, dict) else _raw_obj
+                                    remapped_words = _express_mode.remap_clip_words_to_movie_time(_raw_words, clip_map)
+                                    sync_ok, sync_msg = _express_mode.check_express_sync_health(
+                                        remapped_words,
+                                        scan["flagged_cues"],
+                                        candidate_words_all,
+                                        allowlist_phrases=allowlist_phrases,
+                                    )
+                                    if sync_ok:
+                                        print(f"INFO: Express Mode — {sync_msg}", flush=True)
+                                        exp_payload = {
+                                            "whisper_model": whisper_model,
+                                            "extraction": express_tag,
+                                            "express_mode": True,
+                                            "express_windows": len(scan["windows"]),
+                                            "express_audio_sec": round(scan["total_clip_sec"], 1),
+                                            "words": remapped_words,
+                                        }
+                                        tmp_json_out = temp_json + ".tmp"
+                                        with open(tmp_json_out, "w", encoding="utf-8") as _ef:
+                                            json.dump(exp_payload, _ef, indent=2)
+                                            _ef.flush()
+                                            try:
+                                                os.fsync(_ef.fileno())
+                                            except Exception:
+                                                pass
+                                        os.replace(tmp_json_out, temp_json)
+                                        print(f"Transcription complete. Saved to: {persistent_json}", flush=True)
+                                        express_succeeded = True
+                                    else:
+                                        print(
+                                            f"WARNING: Express Mode — {sync_msg} Falling back to full Whisper analysis...",
+                                            flush=True,
+                                        )
+                                else:
+                                    print("INFO: Express Mode — clip transcription failed. Falling back to full Whisper analysis...", flush=True)
+
+            if not cache_valid and not express_succeeded and not engine_shared.is_cancelled():
                 used_vocal_sep = False
                 if will_use_htdemucs:
                     boost_note = " + dialogue boost" if dialogue_boost else ""

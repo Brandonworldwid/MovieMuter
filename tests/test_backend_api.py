@@ -231,6 +231,30 @@ def main():
                 str(m_after),
             )
 
+            # 11. Express Mode setting persistence & /api/media/probe eligibility
+            r_exp_put = client.put("/api/settings", headers=headers, json={"updates": {"subtitle_express_mode": True}})
+            check(
+                "express_mode_setting_persists",
+                r_exp_put.status_code == 200 and r_exp_put.json()["settings"].get("subtitle_express_mode") is True,
+                str(r_exp_put.text),
+            )
+            r_probe_no_sub = client.post("/api/media/probe", headers=headers, json={"path": src_mkv})
+            check(
+                "media_probe_reports_express_ineligible_without_subs",
+                r_probe_no_sub.status_code == 200 and r_probe_no_sub.json().get("express_eligible") is False,
+                str(r_probe_no_sub.text),
+            )
+            sidecar_srt = os.path.splitext(src_mkv)[0] + ".srt"
+            with open(sidecar_srt, "w", encoding="utf-8") as f:
+                f.write("1\n00:00:01,000 --> 00:00:02,000\nHello world\n")
+            r_probe_sub = client.post("/api/media/probe", headers=headers, json={"path": src_mkv})
+            pj = r_probe_sub.json()
+            check(
+                "media_probe_reports_express_eligible_with_sidecar_srt",
+                r_probe_sub.status_code == 200 and pj.get("express_eligible") is True and pj.get("express_sub_source") == "sidecar",
+                str(pj),
+            )
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)

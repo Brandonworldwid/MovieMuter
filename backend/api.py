@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 import cuda_manager
 import engine_shared
+import express_mode
 import main_muter
 import smart_renamer
 import subtitle_aligner
@@ -214,9 +215,17 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
         movie_id = engine_shared.get_movie_id(path)
         has_cache = False
         cached_counts: Dict[str, int] = {}
+        transcript_is_express = False
         t_json = subtitle_aligner.find_cached_transcript_for_movie(path)
         if t_json and os.path.isfile(t_json):
             has_cache = True
+            try:
+                with open(t_json, "r", encoding="utf-8") as _tf:
+                    _traw = json.load(_tf)
+                if isinstance(_traw, dict) and _traw.get("express_mode"):
+                    transcript_is_express = True
+            except Exception:
+                pass
             try:
                 cached_counts = main_muter.get_word_counts(t_json, engine_shared.get_settings_path())
             except Exception:
@@ -224,6 +233,11 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
 
         cfg = load_settings_dict()
         rec_track = engine_shared.select_best_audio_track(tracks, cfg.get("language", "en"))
+        exp_info = express_mode.has_eligible_text_subtitle(
+            path,
+            lang_code=cfg.get("language", "en"),
+            pre_probed_subs=media.get("subtitle_streams"),
+        )
 
         return {
             "path": path,
@@ -240,6 +254,10 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "subtitle_streams": media.get("subtitle_streams") or [],
             "has_cached_transcript": has_cache,
             "cached_word_counts": cached_counts,
+            "express_eligible": exp_info["available"],
+            "express_sub_source": exp_info["source"],
+            "express_sub_label": exp_info["label"],
+            "transcript_is_express": transcript_is_express,
         }
 
     @app.post("/api/media/scan")
@@ -271,6 +289,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             whisper_model=req.whisper_model,
             series_info=req.series_info,
             force_reanalyze=req.force_reanalyze,
+            express_mode=req.express_mode,
         )
         if not started:
             raise HTTPException(status_code=409, detail="Another job is currently running.")
@@ -297,6 +316,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             version_tracks=vtracks,
             backup_audio=req.backup_audio,
             batch_movies=req.batch_movies,
+            express_mode=req.express_mode,
         )
         if not started:
             raise HTTPException(status_code=409, detail="Another job is currently running.")

@@ -534,6 +534,7 @@ class JobManager:
         whisper_model: Optional[str] = None,
         series_info: Optional[Dict[str, Any]] = None,
         force_reanalyze: bool = False,
+        express_mode: Optional[bool] = None,
     ) -> bool:
         if not self._begin_job("analyze", movies[0], f"Analyzing {os.path.basename(movies[0])}...", len(movies)):
             return False
@@ -573,6 +574,7 @@ class JobManager:
                             whisper_model=model,
                             series_info=series_info,
                             audio_track_index=max(0, t_idx),
+                            express_mode=express_mode,
                         )
                         if not res:
                             return False
@@ -602,6 +604,7 @@ class JobManager:
         version_tracks: Optional[List[Dict[str, Any]]] = None,
         backup_audio: Optional[bool] = None,
         batch_movies: Optional[List[str]] = None,
+        express_mode: Optional[bool] = None,
     ) -> bool:
         targets = batch_movies if batch_movies else [movie]
         if not self._begin_job("mute", targets[0], f"Muting {os.path.basename(targets[0])}...", len(targets)):
@@ -645,6 +648,7 @@ class JobManager:
                             audio_track_index=max(0, t_idx),
                             version_tracks=version_tracks,
                             backup_audio=use_backup,
+                            express_mode=express_mode,
                         )
                         if not res:
                             return False

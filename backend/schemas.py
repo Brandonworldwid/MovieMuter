@@ -38,6 +38,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "bleep_style": "1000hz",
     "custom_bleep_wav": "",
     "use_nvenc": False,
+    "subtitle_express_mode": False,
     "enable_verification": False,
     "auto_censor_subtitles": True,
     "hybrid_subtitle_crosscheck": True,
@@ -80,6 +81,7 @@ class AnalyzeRequest(BaseModel):
     whisper_model: Optional[str] = None
     series_info: Optional[Dict[str, Any]] = None
     force_reanalyze: bool = False
+    express_mode: Optional[bool] = None
 
 
 class MuteHit(BaseModel):
@@ -104,6 +106,7 @@ class MuteRequest(BaseModel):
     version_tracks: Optional[List[VersionTrackSpec]] = None
     backup_audio: Optional[bool] = None
     batch_movies: Optional[List[str]] = None
+    express_mode: Optional[bool] = None
 
 
 class TranscriptSearchRequest(BaseModel):
