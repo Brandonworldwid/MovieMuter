@@ -961,6 +961,7 @@ def hunt_target_words(
     fuzzy_threshold=0.82,
     wide_mode=False,
     allowlist_phrases=None,
+    emit_logs=True,
 ):
     """Scan a word timeline for exact + fuzzy hits of a word list.
     Returns mute_regions [(start, end, display_text), ...].
@@ -1016,7 +1017,8 @@ def hunt_target_words(
                     )
                     matched_display = " ".join(seq_key)
                     mute_regions.append((s_t, e_t, matched_display))
-                    _emit_mute_hit(s_t, e_t, matched_display, canon_name=canon_name)
+                    if emit_logs:
+                        _emit_mute_hit(s_t, e_t, matched_display, canon_name=canon_name)
                     i += plen
                     match_found = True
                     break
@@ -1031,7 +1033,8 @@ def hunt_target_words(
                     words_data[i]["start"], words_data[i]["end"], 1, start_padding, end_padding, wide_mode
                 )
                 mute_regions.append((s_t, e_t, censored_root))
-                _emit_mute_hit(s_t, e_t, censored_root, canon_name=censored_root)
+                if emit_logs:
+                    _emit_mute_hit(s_t, e_t, censored_root, canon_name=censored_root)
                 i += 1
                 match_found = True
             elif "-" in raw_tok or "/" in raw_tok:
@@ -1044,7 +1047,8 @@ def hunt_target_words(
                             words_data[i]["start"], words_data[i]["end"], 1, start_padding, end_padding, wide_mode
                         )
                         mute_regions.append((s_t, e_t, sp))
-                        _emit_mute_hit(s_t, e_t, sp, canon_name=canon_name)
+                        if emit_logs:
+                            _emit_mute_hit(s_t, e_t, sp, canon_name=canon_name)
                         i += 1
                         match_found = True
                         break
@@ -1078,10 +1082,11 @@ def hunt_target_words(
                             matched_display = " ".join(sequence)
                             target_display = " ".join(phrase)
                             mute_regions.append((s_t, e_t, target_display))
-                            _emit_mute_hit(
-                                s_t, e_t, target_display,
-                                canon_name=canon_name, is_fuzzy=True, raw_matched=matched_display,
-                            )
+                            if emit_logs:
+                                _emit_mute_hit(
+                                    s_t, e_t, target_display,
+                                    canon_name=canon_name, is_fuzzy=True, raw_matched=matched_display,
+                                )
                             i += plen
                             match_found = True
                             break
@@ -1174,6 +1179,7 @@ def apply_censor(
                 _cached_sub_streams = engine_shared.probe_media(original_mp4).get("subtitle_streams") or []
         return _cached_sub_streams
 
+    print("[MUTES_RESET]", flush=True)
     if custom_mutes is not None:
         norm_mutes = normalize_custom_mutes(custom_mutes)
         if wide_mode:

@@ -715,6 +715,7 @@ def process_movie(
                         fuzzy_matching=cfg.get("fuzzy_matching", True),
                         fuzzy_threshold=cfg.get("fuzzy_threshold", 0.82),
                         allowlist_phrases=allowlist_phrases,
+                        emit_logs=False,
                     )
                 except Exception:
                     verify_regions = []

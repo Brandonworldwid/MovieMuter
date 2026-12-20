@@ -133,6 +133,8 @@ export default function App() {
           setJob((prev) => ({ ...prev, status_text: evt.status_text || prev.status_text }))
         } else if (evt.type === 'counts') {
           setJob((prev) => ({ ...prev, word_counts: evt.word_counts || {} }))
+        } else if (evt.type === 'mutes_reset') {
+          setJob((prev) => ({ ...prev, detected_mutes: [] }))
         } else if (evt.type === 'mute_hit') {
           setJob((prev) => ({ ...prev, detected_mutes: [...prev.detected_mutes, evt.item] }))
         } else if (evt.type === 'batch_file') {

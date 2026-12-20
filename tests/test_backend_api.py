@@ -210,6 +210,27 @@ def main():
                 str(q_match),
             )
 
+            # 10. [MUTES_RESET] & duplicate suppression across redo/multi-version passes
+            jobs = app.state.jobs
+            jobs._handle_engine_line("[MUTES_RESET]")
+            jobs._handle_engine_line('[MUTE_JSON] {"word": "jesus (sub)", "start": 2984.791, "end": 2986.341}')
+            jobs._handle_engine_line('[MUTE_JSON] {"word": "jesus (sub)", "start": 2984.800, "end": 2986.350}')
+            check(
+                "mutes_dedupes_within_pass",
+                len(jobs.snapshot()["detected_mutes"]) == 1,
+                str(jobs.snapshot()["detected_mutes"]),
+            )
+            jobs._handle_engine_line("[MUTES_RESET]")
+            jobs._handle_engine_line('[MUTE_JSON] {"word": "jesus (sub)", "start": 2984.641, "end": 2986.441}')
+            m_after = jobs.snapshot()["detected_mutes"]
+            check(
+                "mutes_reset_keeps_only_final_redo_pass",
+                len(m_after) == 1
+                and m_after[0]["start"] == 2984.641
+                and m_after[0]["end"] == 2986.441,
+                str(m_after),
+            )
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)

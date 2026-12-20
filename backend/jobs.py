@@ -182,6 +182,30 @@ def send_discord_async(webhook_url: str, title: str, message: str) -> None:
     threading.Thread(target=_send, daemon=True).start()
 
 
+def _mute_is_dup(existing: Dict[str, Any], cand: Dict[str, Any], tol: float = 0.05) -> bool:
+    w1 = str(existing.get("word", "")).strip().lower()
+    w2 = str(cand.get("word", "")).strip().lower()
+    if w1 != w2:
+        return False
+    return (
+        abs(float(existing.get("start", 0.0)) - float(cand.get("start", 0.0))) <= tol
+        and abs(float(existing.get("end", 0.0)) - float(cand.get("end", 0.0))) <= tol
+    )
+
+
+def _dedupe_mutes(mutes: List[Dict[str, Any]], tol: float = 0.05) -> List[Dict[str, Any]]:
+    ordered = sorted(
+        mutes,
+        key=lambda m: (float(m.get("start", 0.0)), float(m.get("end", 0.0))),
+    )
+    kept: List[Dict[str, Any]] = []
+    for item in ordered:
+        if any(_mute_is_dup(prev, item, tol=tol) for prev in kept):
+            continue
+        kept.append(item)
+    return kept
+
+
 def _verification_queue_path() -> str:
     return os.path.join(engine_shared.get_appdata_dir(), "verification_queue.json")
 
@@ -377,18 +401,30 @@ class JobManager:
                 pass
             return
 
+        if line == "[MUTES_RESET]":
+            with self._lock:
+                self.detected_mutes = []
+            self.hub.publish({"type": "mutes_reset"})
+            return
+
         if line.startswith("[MUTE_JSON] "):
             try:
                 item = json.loads(line.split(" ", 1)[1])
                 if isinstance(item, dict) and "start" in item and "end" in item:
+                    hit = {
+                        "word": str(item.get("word", "")),
+                        "start": round(float(item["start"]), 3),
+                        "end": round(float(item["end"]), 3),
+                    }
+                    added = False
+                    total = 0
                     with self._lock:
-                        self.detected_mutes.append({
-                            "word": str(item.get("word", "")),
-                            "start": round(float(item["start"]), 3),
-                            "end": round(float(item["end"]), 3),
-                        })
-                        mutes_now = list(self.detected_mutes)
-                    self.hub.publish({"type": "mute_hit", "item": item, "total": len(mutes_now)})
+                        if not any(_mute_is_dup(prev, hit) for prev in self.detected_mutes):
+                            self.detected_mutes.append(hit)
+                            added = True
+                        total = len(self.detected_mutes)
+                    if added:
+                        self.hub.publish({"type": "mute_hit", "item": hit, "total": total})
             except Exception:
                 pass
             return
@@ -613,9 +649,7 @@ class JobManager:
                         if not res:
                             return False
                         with self._lock:
-                            self.detected_mutes.sort(
-                                key=lambda m: (float(m.get("start", 0.0)), float(m.get("end", 0.0)))
-                            )
+                            self.detected_mutes = _dedupe_mutes(self.detected_mutes)
                             sorted_mutes = list(self.detected_mutes)
                         self.add_verification_entry(
                             mov,
@@ -947,10 +981,7 @@ class JobManager:
     ) -> None:
         items = self.load_verification_queue()
         items = [x for x in items if x.get("movie") != movie]
-        sorted_mutes = sorted(
-            mutes,
-            key=lambda m: (float(m.get("start", 0.0)), float(m.get("end", 0.0))),
-        )
+        sorted_mutes = _dedupe_mutes(mutes)
         items.insert(0, {
             "movie": movie,
             "output_file": output_file,

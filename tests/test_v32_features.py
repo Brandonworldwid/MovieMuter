@@ -196,6 +196,27 @@ try:
         f"got {picked_sub}",
     )
 
+    # ── 3c. hunt_target_words(emit_logs=False) emits no duplicate stdout ────
+    import contextlib
+    import io
+    _buf = io.StringIO()
+    with contextlib.redirect_stdout(_buf):
+        silent_hits = step3_mute.hunt_target_words(
+            [
+                {"word": "jesus", "start": 5.0, "end": 5.4},
+                {"word": "fck", "start": 9.0, "end": 9.3},
+            ],
+            ["jesus", "fuck"],
+            0.15,
+            0.20,
+            emit_logs=False,
+        )
+    check(
+        "hunt_target_words(emit_logs=False) returns hits with zero stdout output",
+        len(silent_hits) == 2 and _buf.getvalue() == "",
+        f"hits={silent_hits}, stdout={_buf.getvalue()!r}",
+    )
+
     # ── 3b. 1-Click Synced Subtitle Censoring (sidecar .srt) ────────────────
     fake_out = os.path.join(tmp_work, "HybridTest_CLEAN.mkv")
     step3_mute._auto_censor_subtitles_for_output(fake_movie, fake_out, ["fuck", "bullshit"])
