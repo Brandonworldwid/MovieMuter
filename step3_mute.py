@@ -650,6 +650,65 @@ def _build_protected_allowlist_indices(cleaned_tokens, allowlist_phrases):
     return protected
 
 
+def _pick_text_subtitle_index(subs, lang_code="en"):
+    """Pick the best subtitle-relative index (for ffmpeg -map 0:s:<idx>).
+
+    Prefers matching language, non-forced dialogue tracks (skipping [Forced]
+    signs-only tracks), non-SDH tracks, then lowest stream order.
+    """
+    if not subs:
+        return None
+    text_codecs = {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text", "utf8"}
+    pref = (lang_code or "en").strip().lower()
+    aliases = {"en": {"en", "eng", "english"}}.get(pref, {pref})
+
+    candidates = []
+    for s_i, s in enumerate(subs):
+        codec = (s.get("codec_name") or "").strip().lower()
+        if codec not in text_codecs:
+            continue
+        tags = s.get("tags") or {}
+        disp = s.get("disposition") or {}
+        s_lang = (tags.get("language") or "").strip().lower()
+        title_low = (tags.get("title") or "").strip().lower()
+        lang_match = 0 if s_lang in aliases else 1
+        title_forced = 1 if "forced" in title_low else 0
+        disp_forced = 1 if int(disp.get("forced") or 0) else 0
+        is_sdh = 1 if ("sdh" in title_low or int(disp.get("hearing_impaired") or 0)) else 0
+        candidates.append(((lang_match, title_forced, disp_forced, is_sdh, s_i), s_i))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1]
+
+
+def _tokenize_subtitle_text(raw_text, single_exact_keys=None):
+    """Tokenize subtitle text cleanly, splitting punctuation-joined words
+    ('Oh—Jesus...Christ!', 'fuck/shit', '-Jesus!') while preserving hyphenated
+    single-word targets (e.g. 'mother-fucker' -> 'motherfucker').
+    """
+    txt = re.sub(r"<[^>]+>|\{[^}]+\}", " ", raw_text or "")
+    txt = re.sub(r"\\[Nn]", " ", txt)
+    txt = re.sub(r"[—–/\\|]+|\.{2,}", " ", txt)
+    tokens = []
+    for piece in txt.split():
+        if "-" in piece:
+            joined = clean_word(piece)
+            if single_exact_keys and (joined,) in single_exact_keys:
+                tokens.append(joined)
+                continue
+            for sub in piece.split("-"):
+                ct = clean_word(sub)
+                if ct:
+                    tokens.append(ct)
+        else:
+            ct = clean_word(piece)
+            if ct:
+                tokens.append(ct)
+    return tokens
+
+
 def _find_subtitle_fallback_mutes(
     original_mp4,
     raw_words,
@@ -662,7 +721,7 @@ def _find_subtitle_fallback_mutes(
 ):
     """Hybrid Subtitle + Whisper Cross-Check ('Zero-Miss Mode'):
     Extracts embedded text subtitles (or matching sidecar .srt) and scans for target
-    profanity cues NOT already covered within +/-3.5s of a Whisper mute region.
+    profanity cues NOT already covered by a Whisper mute region.
     Returns list of extra (start, end, display_word) tuples.
     """
     if not original_mp4 or not os.path.exists(original_mp4) or not raw_words:
@@ -676,9 +735,30 @@ def _find_subtitle_fallback_mutes(
     if not target_mappings:
         return []
     exact_by_len = {}
+    token_to_canon = {}
     for phrase, canon in target_mappings:
-        exact_by_len.setdefault(len(phrase), {})[tuple(phrase)] = canon
+        key = tuple(phrase)
+        exact_by_len.setdefault(len(phrase), {})[key] = canon
+        token_to_canon[" ".join(phrase)] = canon
+        token_to_canon[clean_word(canon)] = canon
     sorted_lens = sorted(exact_by_len.keys(), reverse=True)
+    single_exact_keys = exact_by_len.get(1, {})
+
+    def _clean_mute_canon(label):
+        s = str(label or "").strip().lower()
+        if s.endswith(" (sub)"):
+            s = s[:-6].strip()
+        cs = clean_word(s)
+        return token_to_canon.get(cs, cs)
+
+    def _same_target(c1, c2):
+        if not c1 or not c2:
+            return False
+        if c1 == c2:
+            return True
+        s1 = set(c1.split())
+        s2 = set(c2.split())
+        return bool(s1 and s2 and (s1.issubset(s2) or s2.issubset(s1)))
 
     # Locate sidecar .srt first, else extract matching embedded text subtitle
     sub_tmp_dir = tempfile.mkdtemp(prefix="mm_subcheck_")
@@ -696,19 +776,7 @@ def _find_subtitle_fallback_mutes(
                 if pre_probed_subs is not None
                 else (engine_shared.probe_media(original_mp4).get("subtitle_streams") or [])
             )
-            text_codecs = {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"}
-            pref = (lang_code or "en").lower()
-            aliases = {"en": {"en", "eng", "english"}}.get(pref, {pref})
-            chosen_idx = None
-            for s_i, s in enumerate(subs):
-                if (s.get("codec_name") or "").lower() not in text_codecs:
-                    continue
-                s_lang = ((s.get("tags") or {}).get("language") or "").lower()
-                if s_lang in aliases:
-                    chosen_idx = s_i
-                    break
-                if chosen_idx is None:
-                    chosen_idx = s_i
+            chosen_idx = _pick_text_subtitle_index(subs, lang_code=lang_code)
             if chosen_idx is not None:
                 extracted = os.path.join(sub_tmp_dir, "embedded.srt")
                 res = subprocess.run(
@@ -720,7 +788,7 @@ def _find_subtitle_fallback_mutes(
                     ],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                    timeout=30,
+                    timeout=120,
                     creationflags=engine_shared.SUBPROCESS_FLAGS,
                 )
                 if res.returncode == 0 and os.path.isfile(extracted) and os.path.getsize(extracted) > 10:
@@ -734,10 +802,10 @@ def _find_subtitle_fallback_mutes(
         if not segs:
             return []
 
+        norm_existing = normalize_custom_mutes(existing_mutes)
         extras = []
         for seg in segs:
-            txt = re.sub(r"<[^>]+>|\{[^}]+\}", " ", seg.get("text") or "")
-            toks = [clean_word(t) for t in txt.split() if clean_word(t)]
+            toks = _tokenize_subtitle_text(seg.get("text") or "", single_exact_keys=single_exact_keys)
             if not toks:
                 continue
             prot = _build_protected_allowlist_indices(toks, allowlist_phrases)
@@ -755,23 +823,27 @@ def _find_subtitle_fallback_mutes(
                     if i + plen <= n_t and not any(k in prot for k in range(i, i + plen)):
                         key = tuple(toks[i : i + plen])
                         if key in exact_by_len[plen]:
-                            hit = (" ".join(key), plen)
+                            hit = (" ".join(key), plen, exact_by_len[plen][key])
                             break
                 if hit:
-                    phrase_disp, plen = hit
+                    phrase_disp, plen, hit_canon = hit
                     # Proportional word window inside the subtitle cue
                     est_s = c_start + (i / float(n_t)) * c_dur
                     est_e = c_start + ((i + plen) / float(n_t)) * c_dur
                     est_s = max(0.0, est_s - max(0.25, start_padding))
                     est_e = est_e + max(0.30, end_padding)
                     mid = 0.5 * (est_s + est_e)
-                    # Only add if Whisper has NO mute hit within +/- 3.5s
-                    covered = any(
-                        abs(0.5 * (float(ms) + float(me)) - mid) <= 3.5
-                        or (float(ms) <= mid <= float(me))
-                        for ms, me, _ in (existing_mutes + extras)
+                    covered_existing = any(
+                        (ms <= mid <= me)
+                        or (_same_target(hit_canon, _clean_mute_canon(mp)) and abs(0.5 * (ms + me) - mid) <= 3.0)
+                        for ms, me, mp in norm_existing
                     )
-                    if not covered:
+                    covered_extras = any(
+                        _same_target(hit_canon, _clean_mute_canon(mp))
+                        and not (float(me) < est_s or float(ms) > est_e)
+                        for ms, me, mp in extras
+                    )
+                    if not covered_existing and not covered_extras:
                         disp = f"{phrase_disp} (sub)"
                         extras.append((round(est_s, 3), round(est_e, 3), disp))
                         print(f"SUBTITLE CROSS-CHECK HIT: '{phrase_disp}' at {est_s:.2f}s to {est_e:.2f}s", flush=True)
@@ -844,19 +916,7 @@ def _auto_censor_subtitles_for_output(
             if pre_probed_subs is not None
             else (engine_shared.probe_media(original_mp4).get("subtitle_streams") or [])
         )
-        text_codecs = {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"}
-        pref = (lang_code or "en").lower()
-        aliases = {"en": {"en", "eng", "english"}}.get(pref, {pref})
-        chosen_idx = None
-        for s_i, s in enumerate(subs):
-            if (s.get("codec_name") or "").lower() not in text_codecs:
-                continue
-            s_lang = ((s.get("tags") or {}).get("language") or "").lower()
-            if s_lang in aliases:
-                chosen_idx = s_i
-                break
-            if chosen_idx is None:
-                chosen_idx = s_i
+        chosen_idx = _pick_text_subtitle_index(subs, lang_code=lang_code)
         if chosen_idx is None:
             return None, None
 
@@ -872,7 +932,7 @@ def _auto_censor_subtitles_for_output(
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            timeout=30,
+            timeout=120,
             creationflags=engine_shared.SUBPROCESS_FLAGS,
         )
         if res.returncode == 0 and os.path.isfile(raw_srt) and os.path.getsize(raw_srt) > 10:

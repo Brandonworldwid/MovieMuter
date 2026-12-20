@@ -131,6 +131,71 @@ try:
         f"got {sub_extras}",
     )
 
+    # ── 3a. normalize_custom_mutes + smarter cross-check regressions ────────
+    norm_res = step3_mute.normalize_custom_mutes([
+        {"word": "late", "start": 10.0, "end": 11.0},
+        (2.0, 3.0, "early"),
+        {"phrase": "fallback_key", "start": -1.0, "end": 0.5},
+        {"word": "bad_zero", "start": 5.0, "end": 5.0},
+        {"word": "bad_rev", "start": 6.0, "end": 4.0},
+        "invalid_item",
+    ])
+    check(
+        "normalize_custom_mutes handles dicts, tuples, invalid entries, and sorts chronologically",
+        norm_res == [(0.0, 0.5, "fallback_key"), (2.0, 3.0, "early"), (10.0, 11.0, "late")],
+        f"got {norm_res}",
+    )
+
+    sub_movie2 = os.path.join(tmp_work, "SubCrossEdge.mkv")
+    with open(sub_movie2, "wb") as f:
+        f.write(b"\x00")
+    with open(os.path.join(tmp_work, "SubCrossEdge.srt"), "w", encoding="utf-8") as f:
+        f.write(
+            "1\n00:00:12,000 --> 00:00:13,000\nJesus!\n\n"
+            "2\n00:00:20,000 --> 00:00:22,000\nOh—Jesus...Christ! Fuck!\n\n"
+            "3\n00:00:30,000 --> 00:00:31,000\nShit!\n"
+        )
+    edge_extras = step3_mute._find_subtitle_fallback_mutes(
+        sub_movie2,
+        ["jesus", "christ", "jesus christ", "fuck", "shit"],
+        # 'fuck' 2.0s before 'Jesus!' must NOT suppress 'Jesus!',
+        # while 'shit' 1.5s from 'Shit!' MUST suppress duplicate 'shit'.
+        [(10.0, 10.7, "fuck"), (28.8, 29.3, "shit")],
+        0.15,
+        0.20,
+    )
+    edge_labels = [p.lower() for _, _, p in edge_extras]
+    check(
+        "Cross-check keeps 'Jesus!' when different word muted 2s earlier",
+        any("jesus" in lbl and lbl == "jesus (sub)" for lbl in edge_labels),
+        f"got {edge_extras}",
+    )
+    check(
+        "Cross-check splits punctuation-joined cue and captures both 'jesus christ' and 'fuck'",
+        any(lbl == "jesus christ (sub)" for lbl in edge_labels) and any(lbl == "fuck (sub)" for lbl in edge_labels),
+        f"got {edge_extras}",
+    )
+    check(
+        "Cross-check still suppresses duplicate same-word hit within 3.0s",
+        not any("shit" in lbl for lbl in edge_labels),
+        f"got {edge_extras}",
+    )
+
+    picked_sub = step3_mute._pick_text_subtitle_index(
+        [
+            {"codec_name": "hdmv_pgs_subtitle", "tags": {"language": "eng", "title": "English PGS"}},
+            {"codec_name": "subrip", "disposition": {"forced": 1}, "tags": {"language": "eng", "title": "English [Forced]"}},
+            {"codec_name": "subrip", "disposition": {"forced": 0}, "tags": {"language": "eng", "title": "English [SDH]"}},
+            {"codec_name": "subrip", "disposition": {"forced": 0}, "tags": {"language": "eng", "title": "English [SRT]"}},
+        ],
+        lang_code="en",
+    )
+    check(
+        "_pick_text_subtitle_index skips PGS/Forced/SDH and picks full English dialogue SRT",
+        picked_sub == 3,
+        f"got {picked_sub}",
+    )
+
     # ── 3b. 1-Click Synced Subtitle Censoring (sidecar .srt) ────────────────
     fake_out = os.path.join(tmp_work, "HybridTest_CLEAN.mkv")
     step3_mute._auto_censor_subtitles_for_output(fake_movie, fake_out, ["fuck", "bullshit"])
