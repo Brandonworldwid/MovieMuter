@@ -338,6 +338,7 @@ _WHISPER_MODEL_REPO_PREFIXES = {
         "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
     ],
     "large-v3": ["models--Systran--faster-whisper-large-v3"],
+    "distil-large-v3": ["models--Systran--faster-distil-whisper-large-v3"],
     "large-v2": ["models--Systran--faster-whisper-large-v2"],
     "medium": ["models--Systran--faster-whisper-medium"],
     "medium.en": ["models--Systran--faster-whisper-medium.en"],
@@ -419,6 +420,8 @@ def resolve_whisper_model_path(model_name):
     # If not cached locally yet, map friendly alias to valid CT2 repo on HuggingFace
     if name_low in ("large-v3-turbo", "turbo"):
         return "deepdml/faster-whisper-large-v3-turbo-ct2"
+    if name_low == "distil-large-v3":
+        return "Systran/faster-distil-whisper-large-v3"
     return model_name
 
 
