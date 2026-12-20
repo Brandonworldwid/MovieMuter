@@ -21,7 +21,9 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react'
+import { Toggle } from '../components/Toggle'
 import { basename, nativeOpenPath, nativePickFiles, nativePickFolder, nativeReveal } from '../lib/api'
 import type { HealthInfo, JobState, MediaProbe, SettingsMap } from '../lib/types'
 
@@ -317,8 +319,12 @@ export function MuterPage({
                 </h1>
                 {hasTranscript && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--success)]/15 text-[var(--success)]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Transcript Ready
+                    {media.transcript_is_express ? (
+                      <Zap className="w-3.5 h-3.5" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    {media.transcript_is_express ? 'Express Transcript' : 'Transcript Ready'}
                   </span>
                 )}
               </div>
@@ -695,6 +701,21 @@ export function MuterPage({
                 </div>
               </div>
 
+              {/* Subtitle-Guided 30s Express Mode Quick Toggle */}
+              <div className="rounded-xl bg-[var(--bg-elevated)]/65 border border-[var(--border-subtle)] px-3.5 py-2.5">
+                <Toggle
+                  checked={Boolean(settings?.subtitle_express_mode)}
+                  onChange={(v) => onUpdateSetting({ subtitle_express_mode: v })}
+                  disabled={job.busy}
+                  label="30s Express Mode"
+                  description={
+                    media.express_eligible
+                      ? `Uses ${media.express_sub_label || media.express_sub_source} subtitles · auto-fallback to full Whisper`
+                      : 'No text subtitles found — will automatically use full Whisper'
+                  }
+                />
+              </div>
+
               {/* Primary & Secondary Actions */}
               <div className="flex flex-col gap-2.5">
                 {job.busy ? (
@@ -713,8 +734,17 @@ export function MuterPage({
                         onClick={() => onAnalyze(false)}
                         className="w-full h-12 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-lg shadow-[var(--accent)]/20 disabled:opacity-40 transition cursor-pointer"
                       >
-                        <Play className="w-4 h-4 fill-current" />
-                        Analyze Movie (Whisper AI)
+                        {settings?.subtitle_express_mode && media.express_eligible ? (
+                          <>
+                            <Zap className="w-4 h-4" />
+                            Express Analyze (~30s)
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-4 h-4 fill-current" />
+                            Analyze Movie (Whisper AI)
+                          </>
+                        )}
                       </button>
                     ) : (
                       <button

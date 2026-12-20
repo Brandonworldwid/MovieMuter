@@ -492,6 +492,12 @@ export function SettingsPage({
                 label="Enable fuzzy word matching"
                 description="Catches misheard spellings like 'fck' or 'sheit' while blocking false positives"
               />
+              <Toggle
+                checked={Boolean(draft.subtitle_express_mode)}
+                onChange={(v) => setField('subtitle_express_mode', v)}
+                label="Subtitle-Guided Express Mode (~30s)"
+                description="Scan synced text subtitles first and run Whisper + HTDemucs only around flagged lines (auto-falls back to full Whisper if missing or out of sync)"
+              />
               <label className="space-y-1.5 block">
                 <span className="text-xs text-[var(--text-muted)]">Initial Prompt</span>
                 <input

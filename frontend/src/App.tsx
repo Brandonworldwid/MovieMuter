@@ -175,6 +175,14 @@ export default function App() {
             api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})
             api.get<HealthInfo>('/api/health').then(setHealth).catch(() => {})
           }
+          if (evt.ok && evt.job_type === 'analyze' && evt.current_movie) {
+            api
+              .post<MediaProbe>('/api/media/probe', { path: evt.current_movie })
+              .then((info) => {
+                setMedia((cur) => (cur && cur.path === info.path ? info : cur))
+              })
+              .catch(() => {})
+          }
           toast(evt.message || (evt.ok ? 'Job complete!' : 'Job stopped.'), evt.ok ? 'success' : 'error')
         } else if (evt.type === 'prompt_redo') {
           toast(`Verification spotted ${evt.count} potential leak(s) — check Verify Studio.`, 'info')
@@ -268,6 +276,7 @@ export default function App() {
         audio_track_index: selectedTrack,
         whisper_model: settings?.whisper_model,
         force_reanalyze: force,
+        express_mode: settings?.subtitle_express_mode,
       })
     } catch (err: any) {
       toast(err.message, 'error')
@@ -286,6 +295,7 @@ export default function App() {
         words: selectedWords,
         edition: activePreset === 'Custom' ? null : activePreset,
         version_tracks: vtPayload.length > 0 ? vtPayload : null,
+        express_mode: settings?.subtitle_express_mode,
       })
     } catch (err: any) {
       toast(err.message, 'error')

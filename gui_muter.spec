@@ -88,6 +88,7 @@ a = Analysis(
         'bottle',
         'proxy_tools',
         'engine_shared',
+        'express_mode',
         'cuda_manager',
         'vocal_separator',
         'update_checker',
