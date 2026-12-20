@@ -1,21 +1,30 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   CheckCircle2,
   Cpu,
   Download,
   FolderOpen,
+  Gauge,
   HardDrive,
   RefreshCw,
   Save,
   Sliders,
+  Square,
   Trash2,
   Volume2,
+  Zap,
 } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { Toggle } from '../components/Toggle'
 import { api, nativePickFiles, nativePickFolder } from '../lib/api'
-import type { JobState, RuntimeStatus, SettingsMap } from '../lib/types'
+import type {
+  JobState,
+  ModelCatalogItem,
+  ModelCatalogResponse,
+  RuntimeStatus,
+  SettingsMap,
+} from '../lib/types'
 
 interface SettingsPageProps {
   settings: SettingsMap
@@ -27,11 +36,14 @@ interface SettingsPageProps {
   onInstallCuda: () => void
   onInstallDemucs: () => void
   onRefreshRuntime: () => void
+  onCancel: () => void
   onCheckUpdates: () => void
   onToast: (msg: string, kind?: 'info' | 'success' | 'error') => void
 }
 
 type SetTab = 'general' | 'audio' | 'ai' | 'automation'
+
+const fmtMb = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`)
 
 export function SettingsPage({
   settings,
@@ -43,6 +55,7 @@ export function SettingsPage({
   onInstallCuda,
   onInstallDemucs,
   onRefreshRuntime,
+  onCancel,
   onCheckUpdates,
   onToast,
 }: SettingsPageProps) {
@@ -51,6 +64,30 @@ export function SettingsPage({
   const [filterText, setFilterText] = useState((settings.filter_words || []).join('\n'))
   const [allowText, setAllowText] = useState((settings.allowlist_phrases || []).join('\n'))
   const [saving, setSaving] = useState(false)
+  const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null)
+  const [deletingId, setDeletingId] = useState('')
+  const prevJobTypeRef = useRef(job.job_type)
+
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const res = await api.get<ModelCatalogResponse>('/api/models/catalog')
+      setCatalog(res)
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  useEffect(() => {
+    if (tab === 'ai') refreshCatalog()
+  }, [tab, refreshCatalog])
+
+  useEffect(() => {
+    const prevType = prevJobTypeRef.current
+    prevJobTypeRef.current = job.job_type
+    if (prevType === 'model_download' && !job.busy) {
+      refreshCatalog()
+    }
+  }, [job.busy, job.job_type, refreshCatalog])
 
   useEffect(() => {
     setDraft(settings)
@@ -447,6 +484,7 @@ export function SettingsPage({
                   >
                     <option value="large-v3">large-v3 (Highest accuracy)</option>
                     <option value="large-v3-turbo">large-v3-turbo (Fastest)</option>
+                    <option value="distil-large-v3">distil-large-v3 (Fast English)</option>
                     <option value="medium.en">medium.en</option>
                     <option value="small.en">small.en</option>
                     <option value="base.en">base.en</option>
@@ -606,30 +644,289 @@ export function SettingsPage({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
-                <h2 className="text-sm font-semibold flex items-center gap-2">
-                  <HardDrive className="w-4 h-4 text-[var(--accent)]" />
-                  Cached Whisper Models ({runtime?.whisper_models?.length || 0})
-                </h2>
-                {(runtime?.whisper_models || []).length === 0 ? (
+              {/* 15s Auto-Tune Hardware Benchmark */}
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h2 className="text-sm font-semibold flex items-center gap-2">
+                      <Gauge className="w-4 h-4 text-[var(--accent)]" />
+                      15s Auto-Tune Hardware Benchmark
+                    </h2>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Measures GPU/CPU speed and recommends optimal Whisper & audio settings
+                    </p>
+                  </div>
+                  {job.busy && job.job_type === 'benchmark' ? (
+                    <button
+                      onClick={onCancel}
+                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[var(--danger)] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Square className="w-3.5 h-3.5 fill-current" /> Cancel
+                    </button>
+                  ) : (
+                    <button
+                      disabled={job.busy}
+                      onClick={() =>
+                        api
+                          .post('/api/runtime/benchmark')
+                          .catch((e) => onToast(e.message, 'error'))
+                      }
+                      className="h-9 px-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
+                    >
+                      <Gauge className="w-3.5 h-3.5" /> Run Benchmark
+                    </button>
+                  )}
+                </div>
+
+                {job.busy && job.job_type === 'benchmark' && (
+                  <div className="space-y-1.5">
+                    <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--accent)] transition-all duration-300"
+                        style={{ width: `${Math.max(5, job.progress)}%` }}
+                      />
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)]">{job.status_text}</div>
+                  </div>
+                )}
+
+                {job.benchmark_result && (
+                  <div className="rounded-xl bg-[var(--bg-elevated)]/65 border border-[var(--border-subtle)] p-4 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {job.benchmark_result.hardware.gpu_name
+                          ? `${job.benchmark_result.hardware.gpu_name} (${job.benchmark_result.hardware.vram_total_gb} GB VRAM)`
+                          : `${job.benchmark_result.hardware.cpu_name} (${job.benchmark_result.hardware.cpu_cores} threads)`}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full font-semibold uppercase tracking-wide text-[10.5px] bg-[var(--accent)]/15 text-[var(--accent)]">
+                        {job.benchmark_result.tier}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11.5px]">
+                      <div className="rounded-lg bg-black/25 px-2.5 py-2">
+                        <div className="text-[var(--text-muted)]">Compute</div>
+                        <div className="font-semibold tabular-nums mt-0.5">
+                          {job.benchmark_result.compute_type} · x{job.benchmark_result.batch_size}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-black/25 px-2.5 py-2">
+                        <div className="text-[var(--text-muted)]">Whisper Speed</div>
+                        <div className="font-semibold tabular-nums mt-0.5">
+                          {job.benchmark_result.whisper_realtime_x > 0
+                            ? `${job.benchmark_result.whisper_realtime_x}× RT`
+                            : 'N/A'}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-black/25 px-2.5 py-2">
+                        <div className="text-[var(--text-muted)]">Est. 2h Movie</div>
+                        <div className="font-semibold tabular-nums mt-0.5">
+                          {job.benchmark_result.est_2hr_movie_min > 0
+                            ? `~${job.benchmark_result.est_2hr_movie_min} min`
+                            : 'N/A'}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-black/25 px-2.5 py-2">
+                        <div className="text-[var(--text-muted)]">RAM</div>
+                        <div className="font-semibold tabular-nums mt-0.5">
+                          {job.benchmark_result.hardware.ram_total_gb} GB
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-[var(--text-secondary)] leading-relaxed">
+                      {job.benchmark_result.summary}
+                    </p>
+                    {job.benchmark_result.note && (
+                      <p className="text-[var(--text-muted)] italic">{job.benchmark_result.note}</p>
+                    )}
+
+                    <button
+                      disabled={job.busy}
+                      onClick={async () => {
+                        const rec = job.benchmark_result?.recommended || {}
+                        setDraft((prev) => ({ ...prev, ...rec }))
+                        await onSave(rec)
+                        onToast('Applied recommended hardware settings.', 'success')
+                      }}
+                      className="h-9 px-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--success)] text-black font-semibold hover:brightness-110 disabled:opacity-40 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Apply Recommended Settings
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Interactive Model & Cache Manager */}
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-sm font-semibold flex items-center gap-2">
+                      <HardDrive className="w-4 h-4 text-[var(--accent)]" />
+                      Model & Cache Manager
+                    </h2>
+                    {catalog && (
+                      <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                        {fmtMb(catalog.total_cached_mb)} cached
+                      </span>
+                    )}
+                    {catalog?.hf_xet_available && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--success)]/15 text-[var(--success)]">
+                        <Zap className="w-3 h-3" /> hf_xet
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => {
+                      refreshCatalog()
+                      onRefreshRuntime()
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                  </button>
+                </div>
+
+                {!catalog ? (
                   <p className="text-xs text-[var(--text-muted)] italic py-3">
-                    Models download automatically on first run.
+                    Scanning local model caches...
                   </p>
                 ) : (
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {runtime!.whisper_models.map((m) => (
-                      <div
-                        key={m.path}
-                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)]/65 border border-[var(--border-subtle)]/60"
-                      >
-                        <span className="truncate font-mono text-xs">{m.id}</span>
-                        <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0 ml-3 font-medium">
-                          {m.size_mb >= 1024
-                            ? `${(m.size_mb / 1024).toFixed(2)} GB`
-                            : `${m.size_mb} MB`}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                    {(['whisper', 'htdemucs', 'extra'] as const).map((group) => {
+                      const items: ModelCatalogItem[] =
+                        group === 'extra'
+                          ? catalog.extra_models
+                          : catalog.models.filter((m) => m.kind === group)
+                      if (items.length === 0) return null
+                      const heading =
+                        group === 'whisper'
+                          ? 'Whisper Speech Models'
+                          : group === 'htdemucs'
+                            ? 'HTDemucs Vocal Models'
+                            : 'Other Cached Models'
+                      return (
+                        <div key={group} className="space-y-2">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            {heading}
+                          </div>
+                          {items.map((m) => {
+                            const isDl =
+                              job.busy &&
+                              job.job_type === 'model_download' &&
+                              (job.model_download?.model_id === m.id || job.current_movie === m.id)
+                            const dl = isDl ? job.model_download : null
+                            return (
+                              <div
+                                key={`${group}-${m.id}-${m.path}`}
+                                className="rounded-xl bg-[var(--bg-elevated)]/60 border border-[var(--border-subtle)]/70 p-3 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-[13px] font-semibold truncate">
+                                        {m.name}
+                                      </span>
+                                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+                                        {m.installed ? fmtMb(m.size_mb) : `~${fmtMb(m.est_size_mb)}`}
+                                      </span>
+                                      {m.installed && (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--success)]/15 text-[var(--success)]">
+                                          Cached
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 truncate">
+                                      {m.description}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {isDl ? (
+                                      <button
+                                        onClick={onCancel}
+                                        className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[var(--danger)] text-white text-xs font-semibold cursor-pointer"
+                                      >
+                                        <Square className="w-3 h-3 fill-current" /> Cancel
+                                      </button>
+                                    ) : m.installed ? (
+                                      <button
+                                        disabled={job.busy || deletingId === (m.path || m.id)}
+                                        onClick={async () => {
+                                          const key = m.path || m.id
+                                          setDeletingId(key)
+                                          try {
+                                            const res = await api.post<{
+                                              freed_mb: number
+                                              catalog: ModelCatalogResponse
+                                            }>('/api/models/delete', {
+                                              model_id: group === 'extra' ? undefined : m.id,
+                                              path: m.path || undefined,
+                                            })
+                                            setCatalog(res.catalog)
+                                            onRefreshRuntime()
+                                            onToast(
+                                              `Deleted ${m.name} (freed ${fmtMb(res.freed_mb)}).`,
+                                              'success'
+                                            )
+                                          } catch (e: any) {
+                                            onToast(e.message, 'error')
+                                          } finally {
+                                            setDeletingId('')
+                                          }
+                                        }}
+                                        className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg bg-[var(--danger)]/15 text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white text-xs font-semibold disabled:opacity-40 transition cursor-pointer"
+                                        title={`Delete ${m.name} from cache`}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" /> Delete
+                                      </button>
+                                    ) : (
+                                      <button
+                                        disabled={job.busy}
+                                        onClick={() =>
+                                          api
+                                            .post('/api/models/download', { model_id: m.id })
+                                            .catch((e) => onToast(e.message, 'error'))
+                                        }
+                                        className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
+                                      >
+                                        <Download className="w-3.5 h-3.5" /> Download
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {isDl && (
+                                  <div className="space-y-1">
+                                    <div className="h-2 rounded-full bg-black/40 overflow-hidden">
+                                      <div
+                                        className="h-full bg-[var(--accent)] transition-all duration-200"
+                                        style={{ width: `${Math.max(2, dl?.pct ?? job.progress)}%` }}
+                                      />
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
+                                      <span>
+                                        {dl
+                                          ? `${fmtMb(dl.downloaded_mb)} / ${fmtMb(dl.total_mb)}`
+                                          : 'Starting download...'}
+                                      </span>
+                                      <span>
+                                        {dl && dl.speed_mbps > 0 ? `${dl.speed_mbps.toFixed(1)} MB/s` : ''}
+                                        {job.eta_label && !job.eta_label.includes('MB/s')
+                                          ? ` · ${job.eta_label}`
+                                          : dl && dl.eta_sec > 0
+                                            ? ` · ETA ${dl.eta_sec}s`
+                                            : ''}
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )
+                    })}
                   </div>
                 )}
               </div>
