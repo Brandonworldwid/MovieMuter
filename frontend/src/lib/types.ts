@@ -36,6 +36,10 @@ export interface MediaProbe {
   subtitle_streams: SubtitleStream[]
   has_cached_transcript: boolean
   cached_word_counts: Record<string, number>
+  express_eligible?: boolean
+  express_sub_source?: string
+  express_sub_label?: string
+  transcript_is_express?: boolean
 }
 
 export interface MuteHit {
@@ -118,6 +122,7 @@ export interface SettingsMap {
   bleep_style: string
   custom_bleep_wav: string
   use_nvenc: boolean
+  subtitle_express_mode: boolean
   enable_verification: boolean
   auto_censor_subtitles: boolean
   hybrid_subtitle_crosscheck: boolean
