@@ -64,4 +64,4 @@ Before opening a pull request, please verify:
 
 ## Licensing
 
-By contributing to MovieMuter Pro, you agree that your contributions will be licensed under the **MIT License** ([LICENSE](LICENSE)).
+By contributing to MovieMuter Pro, you agree that your contributions will be licensed under the **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE)), and that the project maintainer may also relicense them if needed.

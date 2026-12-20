@@ -6,8 +6,8 @@
 
 **Local AI-Powered Movie & TV Profanity Filter, Vocal-Only Censor, Subtitle Suite & Media Organizer**
 
-[![Version](https://img.shields.io/badge/version-4.0.0-0a84ff?style=flat-square)](version.json)
-[![License: MIT](https://img.shields.io/badge/License-MIT-30d158.svg?style=flat-square)](LICENSE)
+[![Version](https://img.shields.io/badge/version-4.0.2-0a84ff?style=flat-square)](version.json)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-f59e0b.svg?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2064--bit-0078D6?style=flat-square&logo=windows&logoColor=white)](#installation)
 
@@ -117,4 +117,5 @@ iscc MovieMuter_Setup.iss
 - **100% Local AI Processing:** Media never leaves your machine.
 - **Session-Protected Local API:** The loopback FastAPI backend binds to `127.0.0.1` on an ephemeral port and enforces a per-session `X-MM-Token` across all REST and WebSocket endpoints.
 - See [SECURITY.md](SECURITY.md) for vulnerability reporting.
-- Licensed under the **MIT License** ([LICENSE](LICENSE)). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for attributions.
+- Licensed under the **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE)) — free for personal and non-commercial use; **selling and commercial use are not permitted** without separate permission from the author. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for third-party attributions.
+- `Required Notice: Copyright (c) 2026 Brandonworldwid (https://github.com/Brandonworldwid/MovieMuter)`

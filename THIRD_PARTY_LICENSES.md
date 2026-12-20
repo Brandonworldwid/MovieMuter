@@ -1,6 +1,10 @@
 # Third-Party Licenses & Attributions
 
-MovieMuter Pro v4.0 is licensed under the **MIT License** (see [LICENSE](LICENSE)). With PyQt5 removed in v4.0, all bundled Python and JavaScript dependencies use permissive licenses.
+MovieMuter Pro is licensed under the **PolyForm Noncommercial License 1.0.0** (see [LICENSE](LICENSE)) — free for personal and non-commercial use only (no selling or commercial use).
+
+`Required Notice: Copyright (c) 2026 Brandonworldwid (https://github.com/Brandonworldwid/MovieMuter)`
+
+All bundled third-party Python and JavaScript dependencies remain under their own permissive licenses listed below.
 
 ---
 
