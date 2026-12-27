@@ -168,7 +168,7 @@ def main():
             client.put(
                 "/api/settings",
                 headers=headers,
-                json={"updates": {"vocal_only_mute": False, "enable_verification": False, "hybrid_subtitle_crosscheck": False, "auto_censor_subtitles": False, "export_edl_report": False}},
+                json={"updates": {"vocal_only_mute": False, "enable_verification": False, "hybrid_subtitle_crosscheck": False, "auto_censor_subtitles": False, "export_edl_report": False, "keep_other_audio_tracks": False}},
             )
             r_reapply = client.post(
                 "/api/jobs/mute",
@@ -204,10 +204,28 @@ def main():
                 bool(q_match)
                 and q_match.get("edition") == "DreamClean"
                 and q_match.get("audio_track_index") == 0
+                and q_match.get("output_audio_track_index") == 0
                 and len(q_match.get("mutes", [])) == 2
                 and q_match["mutes"][0]["word"] == "jesus"
                 and q_match["mutes"][1]["word"] == "manual_late",
                 str(q_match),
+            )
+            app.state.jobs.add_verification_entry(
+                "dummy_multi_track.mkv",
+                "dummy_clean.mkv",
+                [{"word": "heck", "start": 1.0, "end": 1.4}],
+                edition="Clean",
+                audio_track_index=2,
+                output_audio_track_index=0,
+            )
+            q_res2 = client.get("/api/verify/queue", headers=headers).json().get("items", [])
+            q_dummy = next((x for x in q_res2 if x.get("movie") == "dummy_multi_track.mkv"), None)
+            check(
+                "verify_queue_persists_separate_output_audio_track_index",
+                bool(q_dummy)
+                and q_dummy.get("audio_track_index") == 2
+                and q_dummy.get("output_audio_track_index") == 0,
+                str(q_dummy),
             )
 
             # 10. [MUTES_RESET] & duplicate suppression across redo/multi-version passes

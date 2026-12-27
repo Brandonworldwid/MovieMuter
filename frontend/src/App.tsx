@@ -526,6 +526,7 @@ export default function App() {
               currentEdition={activePreset === 'Custom' ? '' : activePreset}
               initialMutes={job.detected_mutes}
               audioTrackIndex={selectedTrack}
+              outputAudioTrackIndex={settings?.keep_other_audio_tracks === false ? 0 : selectedTrack}
               onReapplyMutes={reapplyMutes}
               onToast={toast}
             />

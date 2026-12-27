@@ -235,6 +235,7 @@ export interface VerifyQueueItem {
   mutes: MuteHit[]
   edition: string
   audio_track_index?: number
+  output_audio_track_index?: number
   approved: boolean
   timestamp: string
 }
