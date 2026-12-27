@@ -249,14 +249,16 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
         has_cache = False
         cached_counts: Dict[str, int] = {}
         transcript_is_express = False
+        transcript_is_sniper = False
         t_json = subtitle_aligner.find_cached_transcript_for_movie(path)
         if t_json and os.path.isfile(t_json):
             has_cache = True
             try:
                 with open(t_json, "r", encoding="utf-8") as _tf:
                     _traw = json.load(_tf)
-                if isinstance(_traw, dict) and _traw.get("express_mode"):
-                    transcript_is_express = True
+                if isinstance(_traw, dict):
+                    transcript_is_express = bool(_traw.get("express_mode"))
+                    transcript_is_sniper = bool(_traw.get("sniper_mode"))
             except Exception:
                 pass
             try:
@@ -291,6 +293,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "express_sub_source": exp_info["source"],
             "express_sub_label": exp_info["label"],
             "transcript_is_express": transcript_is_express,
+            "transcript_is_sniper": transcript_is_sniper,
         }
 
     @app.post("/api/media/scan")
@@ -323,6 +326,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             series_info=req.series_info,
             force_reanalyze=req.force_reanalyze,
             express_mode=req.express_mode,
+            sniper_mode=req.sniper_mode,
         )
         if not started:
             raise HTTPException(status_code=409, detail="Another job is currently running.")
@@ -350,6 +354,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             backup_audio=req.backup_audio,
             batch_movies=req.batch_movies,
             express_mode=req.express_mode,
+            sniper_mode=req.sniper_mode,
         )
         if not started:
             raise HTTPException(status_code=409, detail="Another job is currently running.")

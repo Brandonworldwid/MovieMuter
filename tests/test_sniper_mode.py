@@ -141,6 +141,103 @@ def main():
             str(spliced),
         )
 
+        # 5. End-to-end mocked main_muter.process_movie(mode="analyze", sniper_mode=True) + cache reuse
+        import json
+        import main_muter
+        import vocal_separator
+
+        mock_movie = os.path.join(work, "SniperMock.mkv")
+        with open(mock_movie, "wb") as f:
+            f.write(b"\x00" * 4096)
+
+        with open(engine_shared.get_settings_path(), "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "filter_words": ["fuck"],
+                    "clean_words": ["fuck"],
+                    "dreamclean_words": ["fuck"],
+                    "whisper_model": "large-v3",
+                    "vocal_separation": False,
+                    "subtitle_express_mode": False,
+                    "turbo_sniper_mode": True,
+                },
+                f,
+            )
+
+        calls = []
+
+        def _fake_probe(_path):
+            return {
+                "duration": 60.0,
+                "format": {"duration": "60.0"},
+                "audio_tracks": [{"audio_index": 0, "channels": 2, "channel_layout": "stereo", "start_time": 0.0}],
+                "video_streams": [],
+                "subtitle_streams": [],
+            }
+
+        def _fake_extract(_src, out_wav, **_kw):
+            _make_wav(out_wav, dur_sec=60.0, sr=16000)
+            return True
+
+        def _fake_transcribe(_wav, out_json, device="cuda", whisper_model="base.en", extraction_mode=None, progress_range=(15, 75)):
+            calls.append((whisper_model, extraction_mode))
+            if whisper_model == "large-v3-turbo":
+                words = [
+                    {"word": "hello", "start": 1.0, "end": 1.4, "prob": 0.99},
+                    {"word": "fck", "start": 20.0, "end": 20.4, "prob": 0.45},
+                    {"word": "bye", "start": 50.0, "end": 50.4, "prob": 0.98},
+                ]
+            else:
+                # Stage 2 receives sliced window [17.0, 23.4] starting at concat_time 0.0
+                words = [
+                    {"word": "fuck", "start": 3.05, "end": 3.45, "prob": 0.97},
+                ]
+            with open(out_json, "w", encoding="utf-8") as jf:
+                json.dump({"whisper_model": whisper_model, "extraction": extraction_mode, "words": words}, jf)
+            return True, 0
+
+        orig_probe = engine_shared.probe_media
+        orig_extract = main_muter.extract_audio
+        orig_run_tr = main_muter.run_transcription
+        orig_vs_avail = vocal_separator.is_available
+        try:
+            engine_shared.probe_media = _fake_probe
+            main_muter.extract_audio = _fake_extract
+            main_muter.run_transcription = _fake_transcribe
+            vocal_separator.is_available = lambda: False
+
+            ok_e2e = main_muter.process_movie(
+                mock_movie, mode="analyze", whisper_model="large-v3", sniper_mode=True
+            )
+            mid = engine_shared.get_movie_id(mock_movie)
+            saved_path = os.path.join(engine_shared.get_timestamps_dir(), f"{mid}.json")
+            saved = json.load(open(saved_path, encoding="utf-8")) if os.path.isfile(saved_path) else {}
+            check(
+                "process_movie sniper_mode runs turbo then large-v3 and splices timeline",
+                ok_e2e
+                and [c[0] for c in calls] == ["large-v3-turbo", "large-v3"]
+                and saved.get("sniper_mode") is True
+                and saved.get("whisper_model") == sniper_mode.SNIPER_MODEL_TAG
+                and [w["word"] for w in saved.get("words", [])] == ["hello", "fuck", "bye"],
+                f"ok={ok_e2e}, calls={calls}, saved={saved}",
+            )
+
+            # Second call with same settings MUST reuse the cached Sniper transcript (0 new calls)
+            calls.clear()
+            ok_cache = main_muter.process_movie(
+                mock_movie, mode="analyze", whisper_model="large-v3", sniper_mode=True
+            )
+            check(
+                "process_movie sniper_mode reuses cached sniper transcript",
+                ok_cache and len(calls) == 0,
+                f"ok={ok_cache}, calls={calls}",
+            )
+        finally:
+            engine_shared.probe_media = orig_probe
+            main_muter.extract_audio = orig_extract
+            main_muter.run_transcription = orig_run_tr
+            vocal_separator.is_available = orig_vs_avail
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)

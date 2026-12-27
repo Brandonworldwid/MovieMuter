@@ -89,6 +89,7 @@ a = Analysis(
         'proxy_tools',
         'engine_shared',
         'express_mode',
+        'sniper_mode',
         'model_manager',
         'cuda_manager',
         'vocal_separator',

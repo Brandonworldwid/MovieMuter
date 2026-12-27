@@ -9,6 +9,7 @@ import sys
 import tempfile
 import engine_shared
 import express_mode as _express_mode
+import sniper_mode as _sniper_mode
 
 from step1_extract import extract_audio
 import step3_mute
@@ -342,6 +343,7 @@ def process_movie(
     version_tracks=None,
     backup_audio=False,
     express_mode=None,
+    sniper_mode=None,
 ):
     engine_shared.reset_cancel()
     settings_path = engine_shared.get_settings_path()
@@ -445,7 +447,14 @@ def process_movie(
             else None
         )
         candidate_words_all = _express_mode.collect_all_candidate_words(cfg, custom_words=custom_words)
-        express_tag = f"express+w={_express_mode.words_signature(candidate_words_all)}+{extraction_mode}"
+        words_sig = _express_mode.words_signature(candidate_words_all)
+        express_tag = f"express+w={words_sig}+{extraction_mode}"
+        use_sniper = (
+            bool(cfg.get("turbo_sniper_mode", False))
+            if sniper_mode is None
+            else bool(sniper_mode)
+        )
+        sniper_tag = f"sniper+w={words_sig}+{extraction_mode}"
 
         # Build the output path
         _, extension = os.path.splitext(target_movie)
@@ -522,9 +531,21 @@ def process_movie(
                 except Exception:
                     cache_model = None
 
-                if cache_model == whisper_model and cache_extraction == extraction_mode:
+                if cache_extraction == extraction_mode and (
+                    cache_model == whisper_model
+                    or (use_sniper and cache_model == "large-v3")
+                ):
                     print(f"Found persistent transcript (model: {cache_model}): {persistent_json}", flush=True)
                     print("Skipping slow AI transcription phase...", flush=True)
+                    print(f"[PROGRESS] {transcribe_range[1]}", flush=True)
+                    cache_valid = True
+                elif (
+                    use_sniper
+                    and cache_model == _sniper_mode.SNIPER_MODEL_TAG
+                    and cache_extraction == sniper_tag
+                ):
+                    print(f"Found persistent Sniper transcript (model: {cache_model}): {persistent_json}", flush=True)
+                    print("Skipping Two-Stage Sniper AI transcription phase...", flush=True)
                     print(f"[PROGRESS] {transcribe_range[1]}", flush=True)
                     cache_valid = True
                 elif cache_model == whisper_model and use_express and cache_extraction == express_tag:
@@ -534,9 +555,9 @@ def process_movie(
                     cache_valid = True
                 else:
                     if cache_model == whisper_model:
-                        print(f"Transcript used '{cache_extraction}' extraction, now '{express_tag if use_express else extraction_mode}'. Re-transcribing...", flush=True)
+                        print(f"Transcript used '{cache_extraction}' extraction, now '{express_tag if use_express else (sniper_tag if use_sniper else extraction_mode)}'. Re-transcribing...", flush=True)
                     elif cache_model:
-                        print(f"Model changed ({cache_model} -> {whisper_model}). Re-transcribing...", flush=True)
+                        print(f"Model changed ({cache_model} -> {_sniper_mode.SNIPER_MODEL_TAG if use_sniper else whisper_model}). Re-transcribing...", flush=True)
                     else:
                         print("Stale transcript (old format). Re-transcribing...", flush=True)
                     try:
@@ -765,32 +786,179 @@ def process_movie(
                 print("Loading the Whisper AI model...", flush=True)
                 print("[PROGRESS] 15", flush=True)
 
-                success, rc = run_transcription(
-                    temp_wav,
-                    temp_json,
-                    device="cuda",
-                    whisper_model=whisper_model,
-                    extraction_mode=extraction_mode,
-                    progress_range=transcribe_range,
-                )
-                if not success and not engine_shared.is_cancelled():
-                    if rc == engine_shared.EXIT_HOST_OOM:
-                        print("ERROR: Host system ran out of memory during transcription. Aborting.", flush=True)
+                if use_sniper:
+                    p_lo, p_hi = transcribe_range
+                    p_mid = p_lo + int((p_hi - p_lo) * 0.72)
+                    p_s2_lo = min(p_hi - 1, p_mid + 2)
+                    sniper_s1_json = os.path.join(work_dir, "sniper_stage1.json")
+                    print(
+                        "INFO: Sniper Mode Stage 1 — transcribing full audio with large-v3-turbo...",
+                        flush=True,
+                    )
+                    success, rc = run_transcription(
+                        temp_wav,
+                        sniper_s1_json,
+                        device="cuda",
+                        whisper_model="large-v3-turbo",
+                        extraction_mode=extraction_mode,
+                        progress_range=(p_lo, p_mid),
+                    )
+                    if not success and not engine_shared.is_cancelled():
+                        if rc == engine_shared.EXIT_HOST_OOM:
+                            print("ERROR: Host system ran out of memory during Stage 1 transcription. Aborting.", flush=True)
+                            return False
+                        print("INFO: Retrying Sniper Stage 1 transcription on CPU...", flush=True)
+                        success, _ = run_transcription(
+                            temp_wav,
+                            sniper_s1_json,
+                            device="cpu",
+                            whisper_model="large-v3-turbo",
+                            extraction_mode=extraction_mode,
+                            progress_range=(p_lo, p_mid),
+                        )
+
+                    if engine_shared.is_cancelled() or not success or not _json_file_is_valid(sniper_s1_json):
+                        if not engine_shared.is_cancelled():
+                            print("ERROR: Sniper Stage 1 transcription failed. Aborting.", flush=True)
                         return False
-                    print("INFO: Retrying transcription on CPU...", flush=True)
-                    success, _ = run_transcription(
+
+                    with open(sniper_s1_json, "r", encoding="utf-8") as _s1f:
+                        _s1_obj = json.load(_s1f)
+                    turbo_words = _s1_obj.get("words", []) if isinstance(_s1_obj, dict) else _s1_obj
+
+                    # Best-effort subtitle cues for Source C gap detection (works fine without subs)
+                    sub_segs = None
+                    try:
+                        sub_segs, _ = _express_mode.load_subtitle_segments_for_express(
+                            target_movie,
+                            work_dir,
+                            lang_code=lang_setting,
+                            pre_probed_subs=media_info.get("subtitle_streams"),
+                        )
+                    except Exception:
+                        sub_segs = None
+
+                    plan = _sniper_mode.collect_sniper_windows(
+                        turbo_words,
+                        candidate_words_all,
+                        allowlist_phrases=allowlist_phrases,
+                        subtitle_segs=sub_segs,
+                        total_duration=total_duration,
+                    )
+                    final_words = list(turbo_words)
+                    st = plan["stats"]
+                    if plan["windows"]:
+                        print(
+                            f"INFO: Sniper Mode Stage 2 — refining {len(plan['windows'])} window(s) "
+                            f"({plan['total_clip_sec']:.1f}s vs {total_duration:.0f}s full movie; "
+                            f"hits={st['candidate_hits']}, low_conf={st['low_conf_clusters']}, "
+                            f"sub_gaps={st['subtitle_gaps']}"
+                            + (", capped" if st.get("capped") else "")
+                            + ") with large-v3...",
+                            flush=True,
+                        )
+                        sniper_clips_wav = os.path.join(work_dir, "sniper_clips.wav")
+                        sniper_s2_json = os.path.join(work_dir, "sniper_stage2.json")
+                        sl_ok, clip_map = _sniper_mode.slice_wav_windows(
+                            temp_wav, sniper_clips_wav, plan["windows"]
+                        )
+                        if sl_ok and clip_map and not engine_shared.is_cancelled():
+                            s2_ok, s2_rc = run_transcription(
+                                sniper_clips_wav,
+                                sniper_s2_json,
+                                device="cuda",
+                                whisper_model="large-v3",
+                                extraction_mode=sniper_tag,
+                                progress_range=(p_s2_lo, p_hi),
+                            )
+                            if not s2_ok and not engine_shared.is_cancelled() and s2_rc != engine_shared.EXIT_HOST_OOM:
+                                print("INFO: Retrying Sniper Stage 2 transcription on CPU...", flush=True)
+                                s2_ok, _ = run_transcription(
+                                    sniper_clips_wav,
+                                    sniper_s2_json,
+                                    device="cpu",
+                                    whisper_model="large-v3",
+                                    extraction_mode=sniper_tag,
+                                    progress_range=(p_s2_lo, p_hi),
+                                )
+                            if engine_shared.is_cancelled():
+                                return False
+                            if s2_ok and _json_file_is_valid(sniper_s2_json):
+                                with open(sniper_s2_json, "r", encoding="utf-8") as _s2f:
+                                    _s2_obj = json.load(_s2f)
+                                s2_words = _s2_obj.get("words", []) if isinstance(_s2_obj, dict) else _s2_obj
+                                remapped_s2 = _express_mode.remap_clip_words_to_movie_time(s2_words, clip_map)
+                                final_words = _sniper_mode.splice_sniper_words(
+                                    turbo_words, remapped_s2, plan["windows"]
+                                )
+                                print(
+                                    f"INFO: Sniper Mode Stage 2 merged {len(remapped_s2)} refined word(s) "
+                                    f"from large-v3 into timeline ({len(final_words)} total).",
+                                    flush=True,
+                                )
+                            else:
+                                print(
+                                    "WARNING: Sniper Mode Stage 2 (large-v3) failed; keeping Stage 1 turbo transcript.",
+                                    flush=True,
+                                )
+                        else:
+                            print(
+                                "WARNING: Sniper Mode clip slicing failed; keeping Stage 1 turbo transcript.",
+                                flush=True,
+                            )
+                    else:
+                        print(
+                            "INFO: Sniper Mode — Stage 1 found 0 windows needing large-v3 refinement; "
+                            "keeping Stage 1 transcript.",
+                            flush=True,
+                        )
+
+                    sniper_payload = {
+                        "whisper_model": _sniper_mode.SNIPER_MODEL_TAG,
+                        "extraction": sniper_tag,
+                        "sniper_mode": True,
+                        "sniper_windows": len(plan["windows"]),
+                        "sniper_audio_sec": round(plan["total_clip_sec"], 1),
+                        "sniper_stats": st,
+                        "words": final_words,
+                    }
+                    tmp_sniper_out = temp_json + ".tmp"
+                    with open(tmp_sniper_out, "w", encoding="utf-8") as _sf_out:
+                        json.dump(sniper_payload, _sf_out, indent=2)
+                        _sf_out.flush()
+                        try:
+                            os.fsync(_sf_out.fileno())
+                        except Exception:
+                            pass
+                    os.replace(tmp_sniper_out, temp_json)
+                    print(f"[PROGRESS] {p_hi}", flush=True)
+                else:
+                    success, rc = run_transcription(
                         temp_wav,
                         temp_json,
-                        device="cpu",
+                        device="cuda",
                         whisper_model=whisper_model,
                         extraction_mode=extraction_mode,
                         progress_range=transcribe_range,
                     )
+                    if not success and not engine_shared.is_cancelled():
+                        if rc == engine_shared.EXIT_HOST_OOM:
+                            print("ERROR: Host system ran out of memory during transcription. Aborting.", flush=True)
+                            return False
+                        print("INFO: Retrying transcription on CPU...", flush=True)
+                        success, _ = run_transcription(
+                            temp_wav,
+                            temp_json,
+                            device="cpu",
+                            whisper_model=whisper_model,
+                            extraction_mode=extraction_mode,
+                            progress_range=transcribe_range,
+                        )
 
-                if engine_shared.is_cancelled() or not success:
-                    if not engine_shared.is_cancelled():
-                        print("ERROR: Transcription failed. Aborting.", flush=True)
-                    return False
+                    if engine_shared.is_cancelled() or not success:
+                        if not engine_shared.is_cancelled():
+                            print("ERROR: Transcription failed. Aborting.", flush=True)
+                        return False
 
                 print(f"Transcription complete. Saved to: {persistent_json}", flush=True)
 
