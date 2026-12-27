@@ -6,7 +6,7 @@
 
 **Local AI-Powered Movie & TV Profanity Filter, Vocal-Only Censor, Subtitle Suite & Media Organizer**
 
-[![Version](https://img.shields.io/badge/version-4.0.2-0a84ff?style=flat-square)](version.json)
+[![Version](https://img.shields.io/badge/version-4.1.0-0a84ff?style=flat-square)](version.json)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-f59e0b.svg?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2064--bit-0078D6?style=flat-square&logo=windows&logoColor=white)](#installation)

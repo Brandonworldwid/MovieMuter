@@ -1,14 +1,17 @@
 {
-    "version": "4.0.2",
-    "release_date": "2026-12-20",
-    "notes": "Hotfix release eliminating 2x-3x duplicate mute hits in Verify Studio and verification_queue.json caused by Step 4 verification re-emitting hits and redo passes stacking onto prior passes.",
+    "version": "4.1.0",
+    "release_date": "2026-12-27",
+    "notes": "Feature release adding Subtitle-Guided Express Mode, Two-Stage Turbo + large-v3 Sniper Pipeline, Interactive Model & Cache Manager with 15s Auto-Tune Benchmark, single-pass streaming clip extraction with unlimited Step 4 verification, distil-large-v3 support, Verify Studio cleaned-track fixes, and PolyForm Noncommercial 1.0.0 licensing.",
     "improvements": [
-        "Added tolerance-based deduplication (50ms window) in JobManager and verification_queue.json so shared hits across multi-version tracks are listed only once",
-        "Emitted [MUTES_RESET] at the start of each apply_censor pass and wired it through WebSocket events so Verify Studio only shows hits applied to the final output"
+        "Added Subtitle-Guided 30-Second Express Mode to scan synced text subtitles first, extract only flagged audio windows, and fall back automatically when subtitles are missing, forced, or out of sync",
+        "Added Two-Stage Turbo + large-v3 Sniper Pipeline to run a fast large-v3-turbo full pass followed by targeted large-v3 refinement on hits, low-confidence words, and subtitle gaps",
+        "Added Interactive Model & Cache Manager under Settings -> AI & Runtimes with 1-click Whisper/HTDemucs downloads (live MB/s progress), cache deletion, and a 15-second Auto-Tune Hardware Benchmark",
+        "Replaced multi-batch filtergraph clip extraction with a single-pass streaming PCM extractor with early stop and removed the 60-clip ceiling in Step 4 verification",
+        "Added distil-large-v3 model support including First-Run Wizard selection, and added -vn -an -dn to embedded .srt extraction commands for faster demuxing",
+        "Updated project license to PolyForm Noncommercial 1.0.0"
     ],
     "bug_fixes": [
-        "Fixed Step 4 verification calling hunt_target_words without suppressing stdout, which duplicated every Whisper [MUTE_JSON] hit even when verification passed with zero leaks",
-        "Fixed Step 4 wide-mode redo passes stacking onto the initial pass's detected_mutes (causing 2x subtitle hits and 3x Whisper hits in Verify Studio)"
+        "Fixed Verify Studio cleaned-clip previews requesting a missing audio stream when keep_other_audio_tracks is disabled by storing and honoring output_audio_track_index"
     ],
     "known_issues": []
 }
