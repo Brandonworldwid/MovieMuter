@@ -217,11 +217,20 @@ def transcribe_audio(audio_path, output_json_path, device="cuda", model_name="ba
                     continue
                 if not (math.isfinite(sf) and math.isfinite(ef)):
                     continue
-                words_data.append({
+                entry = {
                     "word": (word.word or "").strip().lower(),
                     "start": sf,
                     "end": ef,
-                })
+                }
+                w_prob = getattr(word, "probability", None)
+                if w_prob is not None:
+                    try:
+                        pf = float(w_prob)
+                        if math.isfinite(pf):
+                            entry["prob"] = round(max(0.0, min(1.0, pf)), 3)
+                    except (TypeError, ValueError):
+                        pass
+                words_data.append(entry)
             seg_end = float(getattr(segment, "end", 0.0) or 0.0)
             frac = max(0.0, min(1.0, seg_end / total_duration))
             pct = min(75, max(15, 15 + int(frac * 60)))

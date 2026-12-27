@@ -267,6 +267,29 @@ def main():
             r_bad_del = client.post("/api/models/delete", headers=headers, json={"path": work})
             check("models_delete_rejects_unsafe_path", r_bad_del.status_code == 400, f"status={r_bad_del.status_code}")
 
+            # 13. Sniper Mode setting persistence & /api/media/probe flag
+            r_sn_put = client.put("/api/settings", headers=headers, json={"updates": {"turbo_sniper_mode": True}})
+            check(
+                "sniper_mode_setting_persists",
+                r_sn_put.status_code == 200 and r_sn_put.json()["settings"].get("turbo_sniper_mode") is True,
+                str(r_sn_put.text),
+            )
+            with open(tpath, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "whisper_model": "sniper:large-v3-turbo+large-v3",
+                        "sniper_mode": True,
+                        "words": [{"word": "hello", "start": 0.1, "end": 0.4}],
+                    },
+                    f,
+                )
+            r_probe_sn = client.post("/api/media/probe", headers=headers, json={"path": src_mkv})
+            check(
+                "media_probe_reports_transcript_is_sniper",
+                r_probe_sn.status_code == 200 and r_probe_sn.json().get("transcript_is_sniper") is True,
+                str(r_probe_sn.text),
+            )
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)

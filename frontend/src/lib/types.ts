@@ -40,6 +40,7 @@ export interface MediaProbe {
   express_sub_source?: string
   express_sub_label?: string
   transcript_is_express?: boolean
+  transcript_is_sniper?: boolean
 }
 
 export interface MuteHit {
@@ -186,6 +187,7 @@ export interface SettingsMap {
   custom_bleep_wav: string
   use_nvenc: boolean
   subtitle_express_mode: boolean
+  turbo_sniper_mode: boolean
   enable_verification: boolean
   auto_censor_subtitles: boolean
   hybrid_subtitle_crosscheck: boolean
