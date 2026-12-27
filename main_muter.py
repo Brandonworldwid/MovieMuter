@@ -57,14 +57,13 @@ def _extract_verification_clips_wav(
     isolate_center=False,
     total_duration=0.0,
     pad_sec=1.25,
-    max_clips=60,
+    max_clips=None,
 ):
     """Extract ONLY short padded clips around each mute region (concatenated with 0.35s silence
-    separators) into a compact 16 kHz mono WAV so Step 4 Verification runs in ~3-5 seconds
-    instead of re-transcribing an entire 2-hour movie (~60x-100x faster!).
+    separators) into a compact 16 kHz mono WAV via single-pass PCM streaming so Step 4 Verification
+    handles any clip count cleanly without falling back to full-movie transcription.
 
-    Returns (ok: bool, clip_count: int, total_clip_sec: float). Falls back cleanly (False)
-    when there are no regions or >max_clips regions so the caller can use full extraction.
+    Returns (ok: bool, clip_count: int, total_clip_sec: float).
     """
     if not mute_regions or not video_path or not os.path.exists(video_path):
         return False, 0, 0.0
@@ -89,81 +88,27 @@ def _extract_verification_clips_wav(
         else:
             merged.append([ws, we])
 
-    if len(merged) > max_clips:
+    if max_clips is not None and len(merged) > max_clips:
         return False, len(merged), 0.0
 
     total_clip_sec = sum(we - ws for ws, we in merged)
-    # Build a single FFmpeg filtergraph script extracting & concatenating all clips
-    parts = []
-    concat_inputs = []
-    base_pre = f"[0:a:{stream_index}]aresample=16000"
-    if isolate_center:
-        base_pre += ",pan=mono|c0=FC"
-    else:
-        base_pre += ",aformat=channel_layouts=mono"
-    n_clips = len(merged)
-    if n_clips > 1:
-        split_labels = "".join(f"[s{i}]" for i in range(n_clips))
-        parts.append(f"{base_pre},asplit={n_clips}{split_labels}")
-    else:
-        parts.append(f"{base_pre}[s0]")
-
-    for i, (ws, we) in enumerate(merged):
-        parts.append(f"[s{i}]atrim=start={ws:.3f}:end={we:.3f},asetpts=PTS-STARTPTS[c{i}]")
-        concat_inputs.append(f"[c{i}]")
-        if i + 1 < n_clips:
-            parts.append(f"aevalsrc=0:s=16000:c=mono:d=0.35[g{i}]")
-            concat_inputs.append(f"[g{i}]")
-
-    n_seg = len(concat_inputs)
-    parts.append(f"{''.join(concat_inputs)}concat=n={n_seg}:v=0:a=1[vout]")
-    graph = ";".join(parts)
-
-    fd, fc_path = tempfile.mkstemp(prefix="mm_vclips_", suffix=".txt")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(graph)
-        ffmpeg_exe = engine_shared.resolve_ffmpeg()
-        fc_flag = step3_mute._get_filter_complex_file_flag(ffmpeg_exe)
-        cmd = [
-            ffmpeg_exe, "-y", "-v", "error",
-            "-i", video_path,
-            fc_flag, fc_path,
-            "-map", "[vout]",
-            "-acodec", "pcm_s16le",
-            "-ar", "16000",
-            "-ac", "1",
-            output_wav,
-        ]
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=engine_shared.SUBPROCESS_FLAGS,
-        )
-        engine_shared.register_active_process(proc)
-        try:
-            proc.communicate(timeout=120)
-        finally:
-            engine_shared.clear_active_process(proc)
-        ok = (
-            not engine_shared.is_cancelled()
-            and proc.returncode == 0
-            and os.path.isfile(output_wav)
-            and os.path.getsize(output_wav) > 1024
-        )
-        return ok, n_clips, total_clip_sec
-    except Exception:
-        return False, n_clips, total_clip_sec
-    finally:
-        try:
-            if os.path.exists(fc_path):
-                os.remove(fc_path)
-        except Exception:
-            pass
+    ok, _ = _express_mode.extract_express_clips_wav(
+        video_path,
+        output_wav,
+        [(ws, we) for ws, we in merged],
+        stream_index=stream_index,
+        stereo_for_demucs=False,
+        isolate_center=isolate_center,
+        dialogue_boost=False,
+        gap_sec=0.35,
+    )
+    ok = bool(
+        ok
+        and not engine_shared.is_cancelled()
+        and os.path.isfile(output_wav)
+        and os.path.getsize(output_wav) > 1024
+    )
+    return ok, len(merged), total_clip_sec
 
 
 def _json_file_is_valid(path):

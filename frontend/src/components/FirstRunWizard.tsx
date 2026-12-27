@@ -16,6 +16,7 @@ interface FirstRunWizardProps {
 const MODELS = [
   { id: 'large-v3', name: 'Whisper large-v3', desc: 'Best profanity accuracy (~4–5 min/movie on GPU).' },
   { id: 'large-v3-turbo', name: 'Whisper large-v3-turbo', desc: 'Fastest high accuracy (~90s/movie on GPU).' },
+  { id: 'distil-large-v3', name: 'Distil-Whisper large-v3', desc: 'Fast English-tuned distilled large-v3 model.' },
   { id: 'medium.en', name: 'Whisper medium.en', desc: 'Balanced speed & accuracy for English.' },
   { id: 'base.en', name: 'Whisper base.en', desc: 'Lightweight & fast (great for CPU-only PCs).' },
 ]

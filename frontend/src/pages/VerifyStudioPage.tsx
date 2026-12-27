@@ -22,6 +22,7 @@ interface VerifyStudioPageProps {
   currentEdition?: string
   initialMutes: MuteHit[]
   audioTrackIndex: number
+  outputAudioTrackIndex?: number
   onReapplyMutes: (
     movie: string,
     mutes: MuteHit[],
@@ -41,6 +42,7 @@ export function VerifyStudioPage({
   currentEdition,
   initialMutes,
   audioTrackIndex,
+  outputAudioTrackIndex,
   onReapplyMutes,
   onToast,
 }: VerifyStudioPageProps) {
@@ -49,6 +51,7 @@ export function VerifyStudioPage({
   const [outputPath, setOutputPath] = useState(currentOutput)
   const [edition, setEdition] = useState(currentEdition || '')
   const [trackIdx, setTrackIdx] = useState(audioTrackIndex)
+  const [cleanTrackIdx, setCleanTrackIdx] = useState(outputAudioTrackIndex ?? audioTrackIndex)
   const [mutes, setMutes] = useState<MuteHit[]>(() => sortMutesChronologically(initialMutes))
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [hitFilter, setHitFilter] = useState('')
@@ -140,7 +143,7 @@ export function VerifyStudioPage({
       path: activeClipPath,
       start: clipBounds.start,
       end: clipBounds.end,
-      audioIndex: trackIdx,
+      audioIndex: source === 'clean' && outputPath ? cleanTrackIdx : trackIdx,
     })
     ws.load(url)
     wsRef.current = ws
@@ -149,7 +152,7 @@ export function VerifyStudioPage({
       ws.destroy()
       wsRef.current = null
     }
-  }, [activeClipPath, selectedIdx, source, trackIdx, clipBounds.start, clipBounds.end])
+  }, [activeClipPath, selectedIdx, source, trackIdx, cleanTrackIdx, outputPath, clipBounds.start, clipBounds.end])
 
   const updateEdge = useCallback(
     (which: 'start' | 'end', val: number) => {
@@ -260,6 +263,11 @@ export function VerifyStudioPage({
     setEdition(item.edition || '')
     if (typeof item.audio_track_index === 'number') {
       setTrackIdx(item.audio_track_index)
+    }
+    if (typeof item.output_audio_track_index === 'number') {
+      setCleanTrackIdx(item.output_audio_track_index)
+    } else if (typeof item.audio_track_index === 'number') {
+      setCleanTrackIdx(item.audio_track_index)
     }
     setMutes(sortMutesChronologically(item.mutes || []))
     setSelectedIdx(0)

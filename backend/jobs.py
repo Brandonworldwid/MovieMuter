@@ -707,12 +707,21 @@ class JobManager:
                         with self._lock:
                             self.detected_mutes = _dedupe_mutes(self.detected_mutes)
                             sorted_mutes = list(self.detected_mutes)
+                        out_t_idx = max(0, t_idx) if bool(cfg.get("keep_other_audio_tracks", True)) else 0
+                        if out_t_idx > 0 and self.output_file and os.path.isfile(self.output_file):
+                            try:
+                                out_tracks = engine_shared.probe_audio_tracks(self.output_file)
+                                if out_tracks and len(out_tracks) <= out_t_idx:
+                                    out_t_idx = 0
+                            except Exception:
+                                out_t_idx = 0
                         self.add_verification_entry(
                             mov,
                             self.output_file,
                             sorted_mutes,
                             edition or "",
                             audio_track_index=max(0, t_idx),
+                            output_audio_track_index=out_t_idx,
                         )
                     return True
 
@@ -1144,16 +1153,19 @@ class JobManager:
         mutes: List[Dict[str, Any]],
         edition: str = "",
         audio_track_index: int = 0,
+        output_audio_track_index: Optional[int] = None,
     ) -> None:
         items = self.load_verification_queue()
         items = [x for x in items if x.get("movie") != movie]
         sorted_mutes = _dedupe_mutes(mutes)
+        out_idx = int(audio_track_index if output_audio_track_index is None else output_audio_track_index)
         items.insert(0, {
             "movie": movie,
             "output_file": output_file,
             "mutes": sorted_mutes,
             "edition": edition,
             "audio_track_index": int(audio_track_index),
+            "output_audio_track_index": out_idx,
             "approved": False,
             "timestamp": time.strftime("%Y-%m-%d %H:%M"),
         })

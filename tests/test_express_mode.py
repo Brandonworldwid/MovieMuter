@@ -16,6 +16,7 @@ if ROOT not in sys.path:
 
 import engine_shared  # noqa: E402
 import express_mode  # noqa: E402
+import main_muter  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -186,6 +187,53 @@ def main():
             "extract_express_clips_wav stereo 44.1kHz for HTDemucs accurate",
             ok_s and s_info[0] == 2 and s_info[1] == 44100 and abs(s_info[2] / 44100.0 - 3.0) < 0.08 and len(cmap_s) == 2,
             f"ok={ok_s}, info={s_info}, map={cmap_s}",
+        )
+
+        # 4b. Single-pass streaming with 75 windows (early-stop before EOF)
+        wins_75 = [(round(i * 0.18, 3), round(i * 0.18 + 0.10, 3)) for i in range(75)]
+        wav_75 = os.path.join(work, "exp_75.wav")
+        ok_75, cmap_75 = express_mode.extract_express_clips_wav(
+            mkv, wav_75, wins_75, stream_index=0, stereo_for_demucs=False, gap_sec=0.20
+        )
+        with wave.open(wav_75, "rb") as wf:
+            info_75 = (wf.getnchannels(), wf.getframerate(), wf.getnframes())
+        expected_75 = 75 * 0.10 + 74 * 0.20
+        actual_75 = info_75[2] / 16000.0
+        check(
+            "extract_express_clips_wav single-pass streams 75 windows accurately with early-stop",
+            ok_75
+            and info_75[0] == 1
+            and info_75[1] == 16000
+            and len(cmap_75) == 75
+            and abs(actual_75 - expected_75) < 0.02
+            and abs(cmap_75[-1]["concat_end"] - expected_75) < 0.02,
+            f"ok={ok_75}, info={info_75}, actual={actual_75:.4f}s vs {expected_75:.4f}s, len={len(cmap_75)}",
+        )
+
+        # 4c. main_muter._extract_verification_clips_wav handles 75 separate mute regions (no 60-clip ceiling)
+        long_mkv = os.path.join(work, "LongVerifySample.mkv")
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-loglevel", "error",
+                "-f", "lavfi", "-i", "sine=f=440:d=180",
+                "-c:a", "aac", "-ac", "2", "-ar", "48000", long_mkv,
+            ],
+            check=True,
+            creationflags=engine_shared.SUBPROCESS_FLAGS,
+        )
+        regions_75 = [(i * 2.2 + 0.5, i * 2.2 + 0.8, "word") for i in range(75)]
+        verify_wav = os.path.join(work, "verify_75.wav")
+        v_ok, v_count, v_sec = main_muter._extract_verification_clips_wav(
+            long_mkv, verify_wav, regions_75, stream_index=0, total_duration=180.0, pad_sec=0.10
+        )
+        with wave.open(verify_wav, "rb") as wf:
+            v_frames = wf.getnframes()
+        v_expected = 75 * 0.50 + 74 * 0.35
+        v_actual = v_frames / 16000.0
+        check(
+            "_extract_verification_clips_wav extracts 75 mute regions with no 60-clip cap",
+            v_ok and v_count == 75 and abs(v_sec - 37.5) < 0.05 and abs(v_actual - v_expected) < 0.05,
+            f"ok={v_ok}, count={v_count}, clip_sec={v_sec:.3f}, actual={v_actual:.3f} vs {v_expected:.3f}",
         )
 
         # 5. remap_clip_words_to_movie_time
