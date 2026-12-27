@@ -294,6 +294,7 @@ export default function App() {
         whisper_model: settings?.whisper_model,
         force_reanalyze: force,
         express_mode: settings?.subtitle_express_mode,
+        sniper_mode: settings?.turbo_sniper_mode,
       })
     } catch (err: any) {
       toast(err.message, 'error')
@@ -313,6 +314,7 @@ export default function App() {
         edition: activePreset === 'Custom' ? null : activePreset,
         version_tracks: vtPayload.length > 0 ? vtPayload : null,
         express_mode: settings?.subtitle_express_mode,
+        sniper_mode: settings?.turbo_sniper_mode,
       })
     } catch (err: any) {
       toast(err.message, 'error')

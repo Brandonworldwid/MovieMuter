@@ -536,6 +536,12 @@ export function SettingsPage({
                 label="Subtitle-Guided Express Mode (~30s)"
                 description="Scan synced text subtitles first and run Whisper + HTDemucs only around flagged lines (auto-falls back to full Whisper if missing or out of sync)"
               />
+              <Toggle
+                checked={Boolean(draft.turbo_sniper_mode)}
+                onChange={(v) => setField('turbo_sniper_mode', v)}
+                label="Two-Stage Turbo + large-v3 Sniper (~2 min)"
+                description="Runs full-movie large-v3-turbo (~90s) then refines candidate hits, low-confidence segments, and subtitle gaps with large-v3"
+              />
               <label className="space-y-1.5 block">
                 <span className="text-xs text-[var(--text-muted)]">Initial Prompt</span>
                 <input

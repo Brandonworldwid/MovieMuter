@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Cpu,
+  Crosshair,
   Film,
   FolderOpen,
   FolderPlus,
@@ -319,12 +320,18 @@ export function MuterPage({
                 </h1>
                 {hasTranscript && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--success)]/15 text-[var(--success)]">
-                    {media.transcript_is_express ? (
+                    {media.transcript_is_sniper ? (
+                      <Crosshair className="w-3.5 h-3.5" />
+                    ) : media.transcript_is_express ? (
                       <Zap className="w-3.5 h-3.5" />
                     ) : (
                       <CheckCircle2 className="w-3.5 h-3.5" />
                     )}
-                    {media.transcript_is_express ? 'Express Transcript' : 'Transcript Ready'}
+                    {media.transcript_is_sniper
+                      ? 'Sniper Transcript'
+                      : media.transcript_is_express
+                        ? 'Express Transcript'
+                        : 'Transcript Ready'}
                   </span>
                 )}
               </div>
@@ -701,8 +708,8 @@ export function MuterPage({
                 </div>
               </div>
 
-              {/* Subtitle-Guided 30s Express Mode Quick Toggle */}
-              <div className="rounded-xl bg-[var(--bg-elevated)]/65 border border-[var(--border-subtle)] px-3.5 py-2.5">
+              {/* Speed Modes: Express Mode + Two-Stage Sniper */}
+              <div className="rounded-xl bg-[var(--bg-elevated)]/65 border border-[var(--border-subtle)] px-3.5 py-2.5 space-y-2.5">
                 <Toggle
                   checked={Boolean(settings?.subtitle_express_mode)}
                   onChange={(v) => onUpdateSetting({ subtitle_express_mode: v })}
@@ -714,6 +721,19 @@ export function MuterPage({
                       : 'No text subtitles found — will automatically use full Whisper'
                   }
                 />
+                <div className="border-t border-[var(--border-subtle)]/70 pt-2.5">
+                  <Toggle
+                    checked={Boolean(settings?.turbo_sniper_mode)}
+                    onChange={(v) => onUpdateSetting({ turbo_sniper_mode: v })}
+                    disabled={job.busy}
+                    label="Turbo + large-v3 Sniper (~2 min)"
+                    description={
+                      settings?.subtitle_express_mode && media.express_eligible
+                        ? 'Express Mode runs first; Sniper refines full-audio fallback'
+                        : 'Full large-v3-turbo pass + large-v3 sniper pass on hits & low-confidence speech'
+                    }
+                  />
+                </div>
               </div>
 
               {/* Primary & Secondary Actions */}
@@ -738,6 +758,11 @@ export function MuterPage({
                           <>
                             <Zap className="w-4 h-4" />
                             Express Analyze (~30s)
+                          </>
+                        ) : settings?.turbo_sniper_mode ? (
+                          <>
+                            <Crosshair className="w-4 h-4" />
+                            Sniper Analyze (Turbo + large-v3)
                           </>
                         ) : (
                           <>
