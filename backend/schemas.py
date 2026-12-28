@@ -270,3 +270,36 @@ class DubbingRunRequest(BaseModel):
     keep_original_audio: bool = True
     preview_start_sec: Optional[float] = Field(default=None, ge=0.0)
     preview_duration_sec: float = Field(default=30.0, ge=5.0, le=120.0)
+
+
+class SceneGuardScanRequest(BaseModel):
+    video_path: str
+    detect_nudity: bool = True
+    detect_violence: bool = True
+    detect_strobe: bool = True
+    nudity_model: str = "nudenet_320n"
+    sensitivity: str = "balanced"
+    sample_fps: float = Field(default=1.0, ge=0.25, le=4.0)
+    default_action: str = "auto"
+
+
+class SceneGuardSceneAction(BaseModel):
+    id: str
+    category: str
+    label: str
+    start: float = Field(ge=0.0)
+    end: float = Field(ge=0.0)
+    peak_time: float = Field(default=0.0, ge=0.0)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    boxes: List[List[float]] = Field(default_factory=list)
+    thumb_file: str = ""
+    action: str = "full_blur"
+    mute_audio: bool = False
+
+
+class SceneGuardApplyRequest(BaseModel):
+    video_path: str
+    scenes: List[SceneGuardSceneAction] = Field(default_factory=list)
+    output_dir: Optional[str] = None
+    export_edl: bool = True
+    shift_subtitles: bool = True

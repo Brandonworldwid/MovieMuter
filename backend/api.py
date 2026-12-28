@@ -26,10 +26,12 @@ import express_mode
 import main_muter
 import model_manager
 import phoneme_aligner
+import scene_guard_engine
 import subtitle_aligner
 import update_checker
 import vocal_separator
 from backend.jobs import EventHub, JobManager, load_settings_dict
+from backend.routes_scene_guard import register_scene_guard_routes
 from backend.routes_tools import register_tools_routes
 from backend.schemas import (
     AnalyzeRequest,
@@ -251,6 +253,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "htdemucs": demucs_st,
             "phoneme_aligner": phoneme_aligner.get_status(force_refresh=False),
             "dubbing": dubbing_engine.get_dubbing_status(force_refresh=False),
+            "scene_guard": scene_guard_engine.get_status(),
             "busy": jobs.busy,
         }
 
@@ -263,6 +266,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "htdemucs": demucs_st,
             "phoneme_aligner": phoneme_aligner.get_status(force_refresh=refresh),
             "dubbing": dubbing_engine.get_dubbing_status(force_refresh=refresh),
+            "scene_guard": scene_guard_engine.get_status(),
             "separator_engines": vocal_separator.SEPARATOR_ENGINES,
             "whisper_models": _list_cached_whisper_models(),
             "hf_cache_dirs": engine_shared.get_whisper_cache_search_dirs(),
@@ -650,6 +654,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
         )
 
     register_tools_routes(app, jobs)
+    register_scene_guard_routes(app, jobs)
 
     # ── WebSocket Live Events ───────────────────────────────────────────────
     @app.websocket("/ws/events")
