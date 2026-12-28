@@ -383,6 +383,35 @@ def main():
                 str(aligner_item),
             )
 
+            # 16. Dubbing Studio endpoints, status fields, and preview path traversal security
+            r_dlangs = client.get("/api/dubbing/languages", headers=headers)
+            dlangs = (r_dlangs.json().get("languages") or []) if r_dlangs.status_code == 200 else []
+            check("dubbing_languages_returns_23", r_dlangs.status_code == 200 and len(dlangs) == 23, str(len(dlangs)))
+            dub_hlth = client.get("/api/health", headers=headers).json().get("dubbing") or {}
+            check(
+                "health_reports_dubbing_status",
+                {"available", "runtime_installed", "nllb", "active_separator_id"}.issubset(dub_hlth.keys()),
+                str(dub_hlth),
+            )
+            dub_rt = client.get("/api/runtime/status", headers=headers).json().get("dubbing") or {}
+            check(
+                "runtime_status_reports_dubbing",
+                {"available", "runtime_installed", "nllb", "active_separator_id"}.issubset(dub_rt.keys()),
+                str(dub_rt),
+            )
+            r_trav = client.get(
+                "/api/dubbing/preview-audio",
+                params={"path": "../../secret.wav"},
+                headers=headers,
+            )
+            check("dubbing_preview_audio_rejects_traversal", r_trav.status_code == 400, f"status={r_trav.status_code}")
+            r_dmiss = client.post(
+                "/api/dubbing/preview",
+                headers=headers,
+                json={"movie": os.path.join(work, "missing_movie.mkv"), "target_lang": "es"},
+            )
+            check("dubbing_preview_missing_movie_404", r_dmiss.status_code == 404, f"status={r_dmiss.status_code}")
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)
