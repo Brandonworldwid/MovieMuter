@@ -90,6 +90,7 @@ a = Analysis(
         'clr_loader',
         'bottle',
         'proxy_tools',
+        'audio_clip_extractor',
         'engine_shared',
         'express_mode',
         'sniper_mode',

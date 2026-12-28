@@ -16,8 +16,8 @@ import tempfile
 import unicodedata
 from typing import Any
 
+import audio_clip_extractor
 import engine_shared
-import express_mode
 import vocal_separator
 
 MMS_REPO_ID = "MahmoudAshraf/mms-300m-1130-forced-aligner"
@@ -458,7 +458,7 @@ def refine_mute_regions_with_ctc(
     work_dir = tempfile.mkdtemp(prefix="mm_ctc_align_")
     try:
         clips_wav = os.path.join(work_dir, "align_clips.wav")
-        ok, clip_map = express_mode.extract_express_clips_wav(
+        ok, clip_map = audio_clip_extractor.extract_express_clips_wav(
             media_path,
             clips_wav,
             _merge_extraction_windows(tasks),
