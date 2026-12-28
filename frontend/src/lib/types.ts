@@ -147,6 +147,7 @@ export interface JobState {
   benchmark_result?: BenchmarkResult | null
   dubbing_preview_wav?: string
   scene_guard_result?: SceneGuardScanResult | null
+  trailer_result?: TrailerStoryboardResult | null
   logs: string[]
   watch_pending: number
 }
@@ -223,6 +224,45 @@ export interface SceneGuardScanResult {
   notes: string[]
   scanned_at: string
   scenes: SceneGuardScene[]
+}
+
+export type TrailerStyle = 'epic_action' | 'dramatic_story' | 'fast_teaser'
+export type TrailerSfxKind = 'none' | 'boom' | 'riser' | 'whoosh'
+
+export interface TrailerClipItem {
+  id: string
+  kind: 'clip' | 'title_card'
+  act: 1 | 2 | 3
+  act_label: string
+  start: number
+  end: number
+  duration: number
+  score: number
+  reason: string
+  quote: string
+  thumb_file: string
+  title_text: string
+  subtitle_text: string
+  sfx: TrailerSfxKind
+}
+
+export interface TrailerStoryboardResult {
+  ok: boolean
+  video_path: string
+  fingerprint: string
+  duration: number
+  width: number
+  height: number
+  has_audio: boolean
+  style: TrailerStyle
+  target_duration: number
+  spoiler_safe: boolean
+  title_text: string
+  tagline_text: string
+  dialogue_source: string
+  notes: string[]
+  clips: TrailerClipItem[]
+  analyzed_at: string
 }
 
 export interface HealthInfo {

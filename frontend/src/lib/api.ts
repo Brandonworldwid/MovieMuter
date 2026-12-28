@@ -101,6 +101,12 @@ export function getSceneGuardThumbUrl(filename: string): string {
   return `/api/scene-guard/thumb/${encodeURIComponent(filename)}${qs}`
 }
 
+export function getTrailerThumbUrl(filename: string): string {
+  const token = getAuthToken()
+  const qs = token ? `?token=${encodeURIComponent(token)}` : ''
+  return `/api/trailer/thumb/${encodeURIComponent(filename)}${qs}`
+}
+
 export const SEP_ENGINE_SHORT_LABELS: Record<string, string> = {
   bandit_dnr: 'Cinema DnR (Bandit-64)',
   dbs_tiger_dnr: 'Cinema DnR (DBS-TIGER)',
