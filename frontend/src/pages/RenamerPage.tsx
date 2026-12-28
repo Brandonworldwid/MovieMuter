@@ -191,6 +191,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
             <>
               {canUndo && (
                 <button
+                  type="button"
                   onClick={undoRename}
                   className="h-10 px-4 inline-flex items-center gap-2 rounded-xl text-sm font-medium bg-[var(--warning)]/15 border border-[var(--warning)]/40 text-[var(--warning)] hover:bg-[var(--warning)]/25 cursor-pointer"
                 >
@@ -199,6 +200,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
                 </button>
               )}
               <button
+                type="button"
                 disabled={busy || readyCount === 0}
                 onClick={applyRenames}
                 className="h-10 px-5 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-40 cursor-pointer"
@@ -214,6 +216,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
           <div className="lg:col-span-5 flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
             <div className="inline-flex rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-1 gap-1">
               <button
+                type="button"
                 onClick={() => {
                   setIsMovie(true)
                   setResults([])
@@ -226,6 +229,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
                 <Film className="w-3.5 h-3.5" /> Movies
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setIsMovie(false)
                   setResults([])
@@ -259,8 +263,10 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
                 />
               )}
               <button
+                type="button"
                 disabled={busy}
                 onClick={doSearch}
+                aria-label="Search titles"
                 className="h-10 w-11 inline-flex items-center justify-center rounded-xl bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
                 title="Search"
               >
@@ -278,6 +284,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
                   const active = selected?.name === r.name && selected?.year === r.year
                   return (
                     <button
+                      type="button"
                       key={`${r.id}-${i}`}
                       onClick={() => pickShowOrMovie(r)}
                       className={`w-full flex items-center gap-3.5 p-2.5 rounded-xl border text-left transition cursor-pointer ${
@@ -318,6 +325,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
               <h2 className="text-sm font-semibold">Files to Rename ({rows.length})</h2>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={addFiles}
                   className="h-9 px-4 flex items-center gap-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
                 >
@@ -325,6 +333,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
                 </button>
                 {isMovie && (
                   <button
+                    type="button"
                     disabled={busy || rows.length === 0}
                     onClick={autoMatchMovies}
                     className="h-9 px-3.5 flex items-center gap-1.5 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
@@ -334,6 +343,7 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
                 )}
                 {rows.length > 0 && (
                   <button
+                    type="button"
                     onClick={() => setRows([])}
                     title="Clear file list"
                     className="h-9 w-9 inline-flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--danger)]/15 hover:text-[var(--danger)] cursor-pointer"

@@ -115,6 +115,7 @@ export function FirstRunWizard({
               <div className="space-y-2.5">
                 {MODELS.map((m) => (
                   <button
+                    type="button"
                     key={m.id}
                     onClick={() => setModel(m.id)}
                     className={`w-full text-left rounded-2xl border p-4 transition cursor-pointer ${
@@ -157,6 +158,7 @@ export function FirstRunWizard({
                   <span className="text-xs font-semibold text-[var(--success)] shrink-0">Installed</span>
                 ) : (
                   <button
+                    type="button"
                     disabled={busy}
                     onClick={onInstallCuda}
                     className="h-9 px-4 flex items-center gap-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white disabled:opacity-50 cursor-pointer shrink-0"
@@ -181,6 +183,7 @@ export function FirstRunWizard({
                   <span className="text-xs font-semibold text-[var(--success)] shrink-0">Installed</span>
                 ) : (
                   <button
+                    type="button"
                     disabled={busy}
                     onClick={onInstallDemucs}
                     className="h-9 px-4 flex items-center gap-1.5 rounded-xl text-xs font-semibold bg-[#7e22ce] text-white disabled:opacity-50 cursor-pointer shrink-0"
@@ -199,7 +202,7 @@ export function FirstRunWizard({
                   </div>
                   <div className="h-2.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                     <div
-                      className="h-full bg-[var(--accent)] transition-all"
+                      className="h-full bg-[var(--accent)] transition-[width]"
                       style={{ width: `${progress}%` }}
                     />
                   </div>
@@ -211,6 +214,7 @@ export function FirstRunWizard({
 
         <div className="px-7 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/35 flex items-center justify-between">
           <button
+            type="button"
             onClick={() => onFinish(model)}
             className="text-sm text-[var(--text-muted)] hover:text-white cursor-pointer"
           >
@@ -219,6 +223,7 @@ export function FirstRunWizard({
           <div className="flex items-center gap-2.5">
             {step > 0 && (
               <button
+                type="button"
                 onClick={() => setStep((s) => s - 1)}
                 className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
@@ -227,6 +232,7 @@ export function FirstRunWizard({
             )}
             {step < 2 ? (
               <button
+                type="button"
                 onClick={() => setStep((s) => s + 1)}
                 className="h-10 px-5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
               >
@@ -234,6 +240,7 @@ export function FirstRunWizard({
               </button>
             ) : (
               <button
+                type="button"
                 onClick={() => onFinish(model)}
                 className="h-10 px-5 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 cursor-pointer"
               >

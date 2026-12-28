@@ -461,7 +461,7 @@ def _candidate_python_executables():
                     maybe_path = parts[-1]
                     if maybe_path.lower().endswith("python.exe"):
                         candidates.append(maybe_path)
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         pass
 
     seen = set()
@@ -505,7 +505,7 @@ def _probe_python_for_demucs(python_exe):
                     data = json.loads(line)
                     if data.get("ok"):
                         return data
-    except Exception:
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError):
         pass
     return None
 
@@ -546,7 +546,7 @@ def _save_disk_probe_cache(status):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(status, f, indent=2)
         os.replace(tmp, p)
-    except Exception:
+    except OSError:
         pass
 
 
@@ -609,7 +609,7 @@ def clear_status_cache():
         p = _get_probe_cache_path()
         if os.path.isfile(p):
             os.remove(p)
-    except Exception:
+    except OSError:
         pass
 
 
@@ -669,7 +669,7 @@ def _run_worker(job_cfg):
         try:
             if os.path.exists(cfg_path):
                 os.remove(cfg_path)
-        except Exception:
+        except OSError:
             pass
 
 
@@ -942,17 +942,17 @@ def _run_interruptible_cmd(cmd, env, is_cancelled, timeout_sec=1200):
             try:
                 proc.terminate()
                 proc.wait(timeout=3)
-            except Exception:
+            except (OSError, subprocess.SubprocessError):
                 try:
                     proc.kill()
-                except Exception:
+                except OSError:
                     pass
             return -1, "Cancelled or timed out."
         _t.sleep(0.25)
     out = ""
     try:
         out = proc.stdout.read() or ""
-    except Exception:
+    except (OSError, ValueError):
         pass
     return proc.returncode, out
 

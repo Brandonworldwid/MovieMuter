@@ -84,12 +84,12 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
           }
         }
       })
-      .catch(() => {})
+      .catch((err) => console.warn('Failed to load subtitle presets:', err))
 
     api
       .get<{ presets: { label: string; scale: number }[] }>('/api/subtitles/fps-presets')
       .then((r) => setFpsPresets(r.presets || []))
-      .catch(() => {})
+      .catch((err) => console.warn('Failed to load FPS presets:', err))
   }, [])
 
   const applyPreset = (name: string) => {
@@ -256,6 +256,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                 ] as const
               ).map(([id, label, Icon]) => (
                 <button
+                  type="button"
                   key={id}
                   onClick={() => setTab(id)}
                   className={`flex items-center gap-2 h-9 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
@@ -280,6 +281,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                 <h2 className="text-sm font-semibold">Source Media ({genFiles.length})</h2>
                 <div className="flex gap-2">
                   <button
+                    type="button"
                     onClick={async () => {
                       const f = await nativePickFiles('Select Videos for Subtitles')
                       if (f.length) setGenFiles((p) => Array.from(new Set([...p, ...f])))
@@ -290,6 +292,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                   </button>
                   {genFiles.length > 0 && (
                     <button
+                      type="button"
                       onClick={() => setGenFiles([])}
                       className="h-9 px-3 rounded-xl text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white cursor-pointer"
                     >
@@ -317,6 +320,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                         </span>
                       </span>
                       <button
+                        type="button"
                         onClick={() => setGenFiles((p) => p.filter((x) => x !== f))}
                         className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--danger)]/15 hover:text-[var(--danger)] cursor-pointer"
                       >
@@ -398,6 +402,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                   className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                 />
                 <button
+                  type="button"
                   onClick={async () => {
                     const d = await nativePickFolder('Subtitle Output Folder')
                     if (d) setGenOutDir(d)
@@ -428,6 +433,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
 
               {job.busy && job.job_type === 'subtitle_generate' ? (
                 <button
+                  type="button"
                   onClick={onCancel}
                   className="w-full h-11 rounded-xl text-sm font-semibold bg-[var(--danger)] text-white flex items-center justify-center gap-2 cursor-pointer"
                 >
@@ -435,6 +441,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                 </button>
               ) : (
                 <button
+                  type="button"
                   disabled={job.busy || genFiles.length === 0}
                   onClick={startGenerate}
                   className="w-full h-11 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 flex items-center justify-center gap-2 cursor-pointer"
@@ -453,6 +460,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold">Files ({cenFiles.length})</h2>
                 <button
+                  type="button"
                   onClick={async () => {
                     const f = await nativePickFiles('Select Video or Subtitle Files')
                     if (f.length) setCenFiles((p) => Array.from(new Set([...p, ...f])))
@@ -476,6 +484,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                     >
                       <span className="truncate">{basename(f)}</span>
                       <button
+                        type="button"
                         onClick={() => setCenFiles((p) => p.filter((x) => x !== f))}
                         className="p-1 text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                       >
@@ -495,6 +504,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                   className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                 />
                 <button
+                  type="button"
                   onClick={async () => {
                     const d = await nativePickFolder()
                     if (d) setCenOutDir(d)
@@ -519,6 +529,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
               </div>
 
               <button
+                type="button"
                 disabled={job.busy || cenFiles.length === 0}
                 onClick={startCensor}
                 className="w-full h-11 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-40 cursor-pointer"
@@ -543,12 +554,14 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                     ))}
                   </select>
                   <button
+                    type="button"
                     onClick={() => setCenSavingPreset((s) => !s)}
                     className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     <Save className="w-3.5 h-3.5" /> Save Preset
                   </button>
                   <button
+                    type="button"
                     onClick={() => setCenRows((p) => [...p, { word: '', replace: '***' }])}
                     className="h-9 px-3 inline-flex items-center gap-1 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
                   >
@@ -568,6 +581,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                     className="flex-1 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 text-sm"
                   />
                   <button
+                    type="button"
                     onClick={saveCensorPreset}
                     className="h-9 px-4 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white cursor-pointer"
                   >
@@ -603,6 +617,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                       className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                     />
                     <button
+                      type="button"
                       onClick={() => autoFillSuggest(idx)}
                       title="Auto-suggest censored text"
                       className="h-10 w-10 inline-flex items-center justify-center rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-[var(--accent)] cursor-pointer"
@@ -610,6 +625,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                       <Wand2 className="w-4 h-4" />
                     </button>
                     <button
+                      type="button"
                       onClick={() => setCenRows((p) => p.filter((_, i) => i !== idx))}
                       className="h-10 w-10 inline-flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--danger)]/15 hover:text-[var(--danger)] cursor-pointer"
                     >
@@ -635,6 +651,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                   className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3.5 text-sm"
                 />
                 <button
+                  type="button"
                   onClick={async () => {
                     const f = await nativePickFiles(
                       'Select Subtitle File',
@@ -660,6 +677,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                   className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3.5 text-sm"
                 />
                 <button
+                  type="button"
                   onClick={async () => {
                     const f = await nativePickFiles(
                       'Select Reference Movie',
@@ -673,6 +691,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                   Browse
                 </button>
                 <button
+                  type="button"
                   onClick={runAutoAlign}
                   className="h-10 px-4 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] whitespace-nowrap cursor-pointer"
                 >
@@ -716,6 +735,7 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
                 </select>
               </label>
               <button
+                type="button"
                 disabled={!alignSub}
                 onClick={saveAligned}
                 className="h-9 px-4 flex items-center gap-2 rounded-lg text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-40 cursor-pointer"

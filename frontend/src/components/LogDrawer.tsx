@@ -55,13 +55,16 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
   }, [filteredLogs.length, open])
 
   const copyLogs = () => {
-    navigator.clipboard?.writeText(filteredLogs.join('\n')).catch(() => {})
+    navigator.clipboard
+      ?.writeText(filteredLogs.join('\n'))
+      .catch((err) => console.warn('Failed to copy logs:', err))
   }
 
   return (
     <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0">
       <div className="flex items-center justify-between px-5 h-10 select-none gap-3">
         <button
+          type="button"
           onClick={onToggle}
           className="flex items-center gap-2.5 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer min-w-0"
         >
@@ -100,6 +103,7 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
                   ] as const
                 ).map(([id, label]) => (
                   <button
+                    type="button"
                     key={id}
                     onClick={() => setFilter(id)}
                     className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition cursor-pointer ${
@@ -113,22 +117,28 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
                 ))}
               </div>
               <button
+                type="button"
                 onClick={() => setTall((t) => !t)}
                 title={tall ? 'Compact height' : 'Tall height'}
+                aria-label={tall ? 'Compact log height' : 'Expand log height'}
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 {tall ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
               <button
+                type="button"
                 onClick={copyLogs}
                 title="Copy visible logs"
+                aria-label="Copy visible logs"
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
               </button>
               <button
+                type="button"
                 onClick={onClear}
                 title="Clear log buffer"
+                aria-label="Clear log buffer"
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -136,8 +146,10 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
             </>
           )}
           <button
+            type="button"
             onClick={onToggle}
             title={open ? 'Collapse log' : 'Expand log'}
+            aria-label={open ? 'Collapse console log' : 'Expand console log'}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
           >
             {open ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}

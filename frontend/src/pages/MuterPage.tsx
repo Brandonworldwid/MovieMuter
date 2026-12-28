@@ -283,6 +283,7 @@ export function MuterPage({
 
             <div className="relative flex items-center gap-3 pt-1 flex-wrap justify-center">
               <button
+                type="button"
                 onClick={handleBrowseFiles}
                 className="flex items-center gap-2.5 h-11 px-6 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-lg shadow-[var(--accent)]/20 transition cursor-pointer"
               >
@@ -290,6 +291,7 @@ export function MuterPage({
                 Browse Video
               </button>
               <button
+                type="button"
                 onClick={handleBrowseFolder}
                 className="flex items-center gap-2.5 h-11 px-6 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
               >
@@ -319,6 +321,7 @@ export function MuterPage({
             </div>
 
             <button
+              type="button"
               onClick={onOpenVerify}
               className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
             >
@@ -420,6 +423,7 @@ export function MuterPage({
               </select>
             )}
             <button
+              type="button"
               onClick={handleBrowseFiles}
               disabled={job.busy}
               className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
@@ -427,6 +431,7 @@ export function MuterPage({
               Change
             </button>
             <button
+              type="button"
               onClick={handleBrowseFolder}
               disabled={job.busy}
               className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
@@ -453,18 +458,21 @@ export function MuterPage({
 
                 <div className="flex items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={() => onSetWords(allWords)}
                     className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     Select All
                   </button>
                   <button
+                    type="button"
                     onClick={() => onSetWords([])}
                     className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     Clear
                   </button>
                   <button
+                    type="button"
                     onClick={() => setSavingPreset((s) => !s)}
                     className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 cursor-pointer"
                     title="Save current word list as preset"
@@ -482,6 +490,7 @@ export function MuterPage({
                     const active = activePreset === name
                     return (
                       <button
+                        type="button"
                         key={name}
                         onClick={() => onSelectPreset(name)}
                         className={`h-8 px-3 rounded-lg text-xs font-semibold border transition cursor-pointer ${
@@ -524,6 +533,7 @@ export function MuterPage({
                     className="flex-1 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 text-sm"
                   />
                   <button
+                    type="button"
                     onClick={confirmSavePreset}
                     className="h-9 px-4 rounded-lg text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
                   >
@@ -544,6 +554,7 @@ export function MuterPage({
                     const zeroInMovie = hasTranscript && cnt === 0
                     return (
                       <button
+                        type="button"
                         key={word}
                         onClick={() => onToggleWord(word)}
                         className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[13px] font-medium border transition cursor-pointer ${
@@ -584,6 +595,7 @@ export function MuterPage({
                   const on = versionTracks.includes(name)
                   return (
                     <button
+                      type="button"
                       key={name}
                       onClick={() => onToggleVersionTrack(name)}
                       className={`px-3 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
@@ -649,6 +661,7 @@ export function MuterPage({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
+                  type="button"
                   onClick={() => setAudioMode('htdemucs')}
                   disabled={job.busy}
                   className={`rounded-xl border p-4 text-left transition cursor-pointer ${
@@ -669,6 +682,7 @@ export function MuterPage({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setAudioMode('standard')}
                   disabled={job.busy}
                   className={`rounded-xl border p-4 text-left transition cursor-pointer ${
@@ -687,6 +701,7 @@ export function MuterPage({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => setAudioMode('center')}
                   disabled={job.busy}
                   className={`rounded-xl border p-4 text-left transition cursor-pointer ${
@@ -858,7 +873,7 @@ export function MuterPage({
               <div className="space-y-2">
                 <div className="h-3 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-300 ${
+                    className={`h-full rounded-full transition-[width] duration-300 ${
                       job.busy
                         ? 'bg-[var(--accent)]'
                         : job.output_file
@@ -906,6 +921,7 @@ export function MuterPage({
               <div className="flex flex-col gap-2.5">
                 {job.busy ? (
                   <button
+                    type="button"
                     onClick={onCancel}
                     className="w-full h-12 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-[var(--danger)] text-white hover:brightness-110 transition cursor-pointer"
                   >
@@ -916,6 +932,7 @@ export function MuterPage({
                   <>
                     {!hasTranscript ? (
                       <button
+                        type="button"
                         disabled={!media}
                         onClick={() => onAnalyze(false)}
                         className="w-full h-12 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-lg shadow-[var(--accent)]/20 disabled:opacity-40 transition cursor-pointer"
@@ -939,6 +956,7 @@ export function MuterPage({
                       </button>
                     ) : (
                       <button
+                        type="button"
                         disabled={!canMute}
                         onClick={onMute}
                         className="w-full h-12 flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 shadow-lg shadow-[var(--success)]/15 disabled:opacity-40 transition cursor-pointer"
@@ -952,6 +970,7 @@ export function MuterPage({
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
+                        type="button"
                         disabled={!media}
                         onClick={() => onAnalyze(true)}
                         className="h-10 flex items-center justify-center gap-2 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
@@ -960,6 +979,7 @@ export function MuterPage({
                         Re-Analyze
                       </button>
                       <button
+                        type="button"
                         onClick={onOpenVerify}
                         className="h-10 flex items-center justify-center gap-2 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
                       >
@@ -985,18 +1005,21 @@ export function MuterPage({
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
+                      type="button"
                       onClick={() => nativeOpenPath(job.output_file)}
                       className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold bg-[var(--success)] text-black cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5" /> Play
                     </button>
                     <button
+                      type="button"
                       onClick={() => nativeReveal(job.output_file)}
                       className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium bg-black/30 hover:bg-black/50 text-white cursor-pointer"
                     >
                       <FolderOpen className="w-3.5 h-3.5" /> Reveal in Explorer
                     </button>
                     <button
+                      type="button"
                       onClick={onOpenVerify}
                       className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium bg-black/30 hover:bg-black/50 text-white cursor-pointer"
                     >
@@ -1020,6 +1043,7 @@ export function MuterPage({
                 <h2 className="text-sm font-semibold">Batch Queue ({queue.length})</h2>
                 {queue.length > 0 && (
                   <button
+                    type="button"
                     onClick={onClearQueue}
                     className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                   >
@@ -1040,6 +1064,7 @@ export function MuterPage({
                       className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-elevated)]/70 border border-[var(--border-subtle)]/60 text-[13px]"
                     >
                       <button
+                        type="button"
                         onClick={() => onLoadMovie(p)}
                         className="truncate text-left flex-1 hover:text-[var(--accent)] cursor-pointer"
                         title={p}
@@ -1047,6 +1072,7 @@ export function MuterPage({
                         {basename(p)}
                       </button>
                       <button
+                        type="button"
                         onClick={() => onRemoveQueueItem(p)}
                         className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                         title="Remove from queue"

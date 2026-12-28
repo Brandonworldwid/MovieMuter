@@ -19,7 +19,12 @@ export async function ensureAuthToken(): Promise<string> {
   return ''
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  timeoutMs = 60_000
+): Promise<T> {
   const token = await ensureAuthToken()
   const headers: Record<string, string> = {}
   if (token) headers['X-MM-Token'] = token
@@ -29,6 +34,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!resp.ok) {
     let msg = `Request failed (${resp.status})`

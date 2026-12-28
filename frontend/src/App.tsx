@@ -195,8 +195,14 @@ export default function App() {
             evt.job_type === 'dubbing_install' ||
             evt.job_type === 'model_download'
           ) {
-            api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})
-            api.get<HealthInfo>('/api/health').then(setHealth).catch(() => {})
+            api
+              .get<RuntimeStatus>('/api/runtime/status?refresh=true')
+              .then(setRuntime)
+              .catch((err) => console.warn('Failed to refresh runtime status:', err))
+            api
+              .get<HealthInfo>('/api/health')
+              .then(setHealth)
+              .catch((err) => console.warn('Failed to refresh health status:', err))
           }
           if (evt.ok && evt.job_type === 'analyze' && evt.current_movie) {
             api
@@ -204,7 +210,7 @@ export default function App() {
               .then((info) => {
                 setMedia((cur) => (cur && cur.path === info.path ? info : cur))
               })
-              .catch(() => {})
+              .catch((err) => console.warn('Failed to re-probe analyzed movie:', err))
           }
           toast(evt.message || (evt.ok ? 'Job complete!' : 'Job stopped.'), evt.ok ? 'success' : 'error')
         } else if (evt.type === 'prompt_redo') {
@@ -403,6 +409,7 @@ export default function App() {
             const showRedoBadge = id === 'verify' && job.prompt_redo > 0
             return (
               <button
+                type="button"
                 key={id}
                 onClick={() => setPage(id)}
                 className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-medium transition cursor-pointer ${
@@ -435,6 +442,7 @@ export default function App() {
         {/* Clickable System Status Card */}
         <div className="p-3 border-t border-[var(--border-subtle)]">
           <button
+            type="button"
             onClick={() => setPage('settings')}
             title="Open Settings → AI & Runtimes"
             className="w-full rounded-xl bg-[var(--bg-elevated)]/65 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3 space-y-2 text-xs transition cursor-pointer text-left"
@@ -565,7 +573,12 @@ export default function App() {
               onDeletePreset={deletePreset}
               onInstallCuda={() => api.post('/api/runtime/cuda/install').catch((e) => toast(e.message, 'error'))}
               onInstallDemucs={() => api.post('/api/runtime/htdemucs/install').catch((e) => toast(e.message, 'error'))}
-              onRefreshRuntime={() => api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})}
+              onRefreshRuntime={() =>
+                api
+                  .get<RuntimeStatus>('/api/runtime/status?refresh=true')
+                  .then(setRuntime)
+                  .catch((err) => console.warn('Failed to refresh runtime status:', err))
+              }
               onCancel={cancelJob}
               onCheckUpdates={checkUpdates}
               onToast={toast}

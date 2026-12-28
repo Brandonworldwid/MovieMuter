@@ -10,13 +10,16 @@ import hashlib
 import os
 import re
 import subprocess
-import threading
-import wave
 
+import audio_clip_extractor
 import engine_shared
-import step1_extract
 import step3_mute
 import subtitle_censor
+
+# Re-exported for backwards compatibility with callers and tests.
+_normalize_clip_intervals = audio_clip_extractor._normalize_clip_intervals
+_stop_ffmpeg_process = audio_clip_extractor._stop_ffmpeg_process
+extract_express_clips_wav = audio_clip_extractor.extract_express_clips_wav
 
 
 def collect_all_candidate_words(cfg, custom_words=None):
@@ -45,7 +48,7 @@ def words_signature(candidate_words):
     """Return an 8-char SHA-1 hex digest of normalized candidate_words."""
     norm = sorted({str(w or "").strip().lower() for w in (candidate_words or []) if str(w or "").strip()})
     payload = "\n".join(norm).encode("utf-8", errors="ignore")
-    return hashlib.sha1(payload).hexdigest()[:8]
+    return hashlib.sha1(payload, usedforsecurity=False).hexdigest()[:8]
 
 
 def find_subtitle_source(video_path, lang_code="en", pre_probed_subs=None):
@@ -161,7 +164,7 @@ def load_subtitle_segments_for_express(
         except subprocess.TimeoutExpired:
             try:
                 proc.kill()
-            except Exception:
+            except OSError:
                 pass
             return None, "Timed out extracting embedded subtitle track."
         except Exception as exc:
@@ -292,335 +295,6 @@ def find_flagged_subtitle_windows(
         "total_clip_sec": total_clip_sec,
         "fallback_reason": fallback_reason,
     }
-
-
-def _normalize_clip_intervals(windows, sr):
-    """Convert (ws, we) windows into sorted disjoint frame intervals.
-
-    Returns list of tuples: (f0, f1, orig_start, orig_end).
-    """
-    raw = []
-    for ws, we in windows:
-        try:
-            s = max(0.0, float(ws))
-            e = float(we)
-        except (TypeError, ValueError):
-            continue
-        if e <= s:
-            continue
-        f0 = max(0, int(round(s * sr)))
-        f1 = int(round(e * sr))
-        if f1 > f0:
-            raw.append((f0, f1, s, e))
-    if not raw:
-        return []
-    raw.sort(key=lambda item: (item[0], item[1]))
-    merged = [list(raw[0])]
-    for f0, f1, s, e in raw[1:]:
-        if f0 <= merged[-1][1]:
-            if f1 > merged[-1][1]:
-                merged[-1][1] = f1
-            if e > merged[-1][3]:
-                merged[-1][3] = e
-        else:
-            merged.append([f0, f1, s, e])
-    return [tuple(item) for item in merged]
-
-
-def _stop_ffmpeg_process(proc):
-    """Close stdout and terminate an active FFmpeg streaming process cleanly."""
-    try:
-        if proc.stdout:
-            proc.stdout.close()
-    except Exception:
-        pass
-    if proc.poll() is None:
-        try:
-            proc.terminate()
-            proc.wait(timeout=3)
-        except Exception:
-            try:
-                proc.kill()
-                proc.wait(timeout=2)
-            except Exception:
-                pass
-
-
-def extract_express_clips_wav(
-    video_path,
-    output_wav,
-    windows,
-    stream_index=0,
-    stereo_for_demucs=False,
-    isolate_center=False,
-    dialogue_boost=False,
-    audio_start_time=None,
-    gap_sec=0.50,
-    batch_size=45,
-):
-    """Extract only padded windows into a compact concatenated PCM WAV in one pass.
-
-    Streams raw s16le PCM from a single FFmpeg process, skipping frames outside
-    requested windows, inserting exact silence gaps between clips, and stopping
-    FFmpeg early once the last window finishes.
-
-    Returns (ok: bool, clip_map: list[dict]) where each clip_map entry has
-    concat_start, concat_end, orig_start, orig_end.
-    """
-    _ = batch_size  # kept for signature compatibility
-    if not windows or not video_path or not os.path.exists(video_path):
-        return False, []
-    if engine_shared.is_cancelled():
-        return False, []
-
-    sr = 44100 if stereo_for_demucs else 16000
-    channels = 2 if stereo_for_demucs else 1
-    frame_bytes = channels * 2
-    gap_sec = max(0.0, float(gap_sec))
-    gap_frames = int(round(gap_sec * sr))
-    silence_bytes = b"\x00" * (gap_frames * frame_bytes)
-
-    intervals = _normalize_clip_intervals(windows, sr)
-    if not intervals:
-        return False, []
-
-    # Guard against high-PTS MPEG-TS / Blu-ray streams (e.g. start_time = 36000s)
-    use_first_pts_zero = True
-    if audio_start_time is not None:
-        try:
-            st = float(audio_start_time)
-            if st >= 30.0 or st < -2.0:
-                use_first_pts_zero = False
-        except Exception:
-            pass
-
-    af = [
-        "aresample=async=1:first_pts=0:max_soft_comp=0"
-        if use_first_pts_zero
-        else "aresample=async=1:max_soft_comp=0",
-        f"aresample={sr}",
-    ]
-    if stereo_for_demucs:
-        af.append("aformat=channel_layouts=stereo")
-    elif isolate_center:
-        af.append("pan=mono|c0=FC")
-    else:
-        af.append("aformat=channel_layouts=mono")
-
-    if dialogue_boost:
-        lp_freq = min(7000, int(sr * 0.44))
-        af.extend([
-            "highpass=f=80",
-            f"lowpass=f={lp_freq}",
-            "dynaudnorm=f=150:g=15:p=0.9:m=4.0:t=0.02",
-        ])
-
-    ffmpeg_exe = engine_shared.resolve_ffmpeg()
-    cmd = [
-        ffmpeg_exe, "-y", "-v", "error",
-        "-i", video_path,
-        "-map", f"0:a:{int(stream_index)}",
-        "-vn", "-sn", "-dn",
-        "-af", ",".join(af),
-        "-f", "s16le",
-        "-acodec", "pcm_s16le",
-        "-ar", str(sr),
-        "-ac", str(channels),
-        "pipe:1",
-    ]
-
-    proc = None
-    stderr_thread = None
-    stderr_tail = []
-    stderr_lock = threading.Lock()
-    clip_map = []
-    early_stopped = False
-    cancelled = False
-    out_frames = 0
-
-    def _drain_stderr(pipe):
-        try:
-            while True:
-                chunk = pipe.read(4096)
-                if not chunk:
-                    break
-                with stderr_lock:
-                    stderr_tail.append(chunk)
-                    if len(stderr_tail) > 16:
-                        del stderr_tail[0]
-        except Exception:
-            pass
-
-    try:
-        out_dir = os.path.dirname(os.path.abspath(output_wav))
-        if out_dir:
-            os.makedirs(out_dir, exist_ok=True)
-
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            creationflags=engine_shared.SUBPROCESS_FLAGS,
-        )
-        engine_shared.register_active_process(proc)
-        stderr_thread = threading.Thread(target=_drain_stderr, args=(proc.stderr,), daemon=True)
-        stderr_thread.start()
-
-        cur_frame = 0
-        win_idx = 0
-        clip_started_out = None
-        clip_written = 0
-        leftover = b""
-
-        with wave.open(output_wav, "wb") as out_wf:
-            out_wf.setnchannels(channels)
-            out_wf.setsampwidth(2)
-            out_wf.setframerate(sr)
-
-            while True:
-                if engine_shared.is_cancelled():
-                    cancelled = True
-                    break
-                raw = proc.stdout.read(65536)
-                if not raw:
-                    break
-                data = leftover + raw if leftover else raw
-                usable = (len(data) // frame_bytes) * frame_bytes
-                leftover = data[usable:]
-                if usable == 0:
-                    continue
-
-                chunk_frames = usable // frame_bytes
-                chunk_pos = 0
-                while chunk_pos < chunk_frames and win_idx < len(intervals):
-                    f0, f1, orig_s, orig_e = intervals[win_idx]
-                    stream_pos = cur_frame + chunk_pos
-                    if stream_pos < f0:
-                        chunk_pos += min(f0 - stream_pos, chunk_frames - chunk_pos)
-                        continue
-
-                    if clip_started_out is None:
-                        if clip_map and gap_frames > 0:
-                            out_wf.writeframesraw(silence_bytes)
-                            out_frames += gap_frames
-                        clip_started_out = out_frames
-                        clip_written = 0
-
-                    take = min(f1 - stream_pos, chunk_frames - chunk_pos)
-                    start_b = chunk_pos * frame_bytes
-                    end_b = (chunk_pos + take) * frame_bytes
-                    out_wf.writeframesraw(data[start_b:end_b])
-                    out_frames += take
-                    clip_written += take
-                    chunk_pos += take
-
-                    if stream_pos + take >= f1:
-                        clip_map.append({
-                            "concat_start": round(clip_started_out / float(sr), 4),
-                            "concat_end": round((clip_started_out + clip_written) / float(sr), 4),
-                            "orig_start": float(orig_s),
-                            "orig_end": float(orig_e),
-                        })
-                        clip_started_out = None
-                        clip_written = 0
-                        win_idx += 1
-
-                cur_frame += chunk_frames
-                if win_idx >= len(intervals):
-                    early_stopped = True
-                    break
-
-            if not cancelled and clip_started_out is not None and clip_written > 0:
-                _, _, orig_s, _ = intervals[win_idx]
-                actual_dur = clip_written / float(sr)
-                clip_map.append({
-                    "concat_start": round(clip_started_out / float(sr), 4),
-                    "concat_end": round((clip_started_out + clip_written) / float(sr), 4),
-                    "orig_start": float(orig_s),
-                    "orig_end": round(orig_s + actual_dur, 4),
-                })
-
-        if early_stopped or cancelled:
-            _stop_ffmpeg_process(proc)
-        else:
-            try:
-                proc.wait(timeout=30)
-            except Exception:
-                _stop_ffmpeg_process(proc)
-
-        if stderr_thread is not None:
-            stderr_thread.join(timeout=2.0)
-
-        rc = proc.returncode
-        with stderr_lock:
-            err_msg = b"".join(stderr_tail).decode("utf-8", errors="replace").strip()[-400:]
-
-        if cancelled or engine_shared.is_cancelled():
-            try:
-                if os.path.exists(output_wav):
-                    os.remove(output_wav)
-            except Exception:
-                pass
-            return False, []
-
-        ok = (
-            (early_stopped or rc == 0)
-            and bool(clip_map)
-            and out_frames > 0
-            and os.path.isfile(output_wav)
-            and os.path.getsize(output_wav) > 44
-        )
-        if not ok:
-            try:
-                if os.path.exists(output_wav):
-                    os.remove(output_wav)
-            except Exception:
-                pass
-            if isolate_center and not stereo_for_demucs and not engine_shared.is_cancelled():
-                print("WARNING: Express center channel extraction failed. Retrying full mix...", flush=True)
-                return extract_express_clips_wav(
-                    video_path, output_wav, windows,
-                    stream_index=stream_index, stereo_for_demucs=False,
-                    isolate_center=False, dialogue_boost=dialogue_boost,
-                    audio_start_time=audio_start_time, gap_sec=gap_sec, batch_size=batch_size,
-                )
-            if err_msg:
-                print(f"WARNING: Express clip extraction failed: {err_msg}", flush=True)
-            return False, []
-
-        if isolate_center and not stereo_for_demucs and step1_extract._wav_is_near_silent(output_wav):
-            print(
-                "WARNING: Express extracted center channel (FC) is silent. Retrying full mix...",
-                flush=True,
-            )
-            return extract_express_clips_wav(
-                video_path, output_wav, windows,
-                stream_index=stream_index, stereo_for_demucs=False,
-                isolate_center=False, dialogue_boost=dialogue_boost,
-                audio_start_time=audio_start_time, gap_sec=gap_sec, batch_size=batch_size,
-            )
-
-        return True, clip_map
-    except Exception as exc:
-        if proc is not None:
-            _stop_ffmpeg_process(proc)
-        if stderr_thread is not None:
-            stderr_thread.join(timeout=2.0)
-        try:
-            if os.path.exists(output_wav):
-                os.remove(output_wav)
-        except Exception:
-            pass
-        print(f"WARNING: Express clip extraction error: {exc}", flush=True)
-        return False, []
-    finally:
-        if proc is not None:
-            engine_shared.clear_active_process(proc)
-            try:
-                if proc.stderr:
-                    proc.stderr.close()
-            except Exception:
-                pass
 
 
 def remap_clip_words_to_movie_time(words_data, clip_map, tolerance=0.35):

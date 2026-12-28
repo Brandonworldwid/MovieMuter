@@ -336,7 +336,7 @@ def _load_cfg():
             with open(p, "r", encoding="utf-8") as f:
                 data = json.load(f)
             return data if isinstance(data, dict) else {}
-    except Exception:
+    except (OSError, json.JSONDecodeError, ValueError):
         pass
     return {}
 
@@ -356,7 +356,7 @@ def _is_hf_xet_available():
     try:
         if importlib.util.find_spec("hf_xet") is not None:
             return True
-    except Exception:
+    except (ImportError, ValueError):
         pass
     if getattr(sys, "frozen", False):
         worker_exe = os.path.join(os.path.dirname(sys.executable), "transcribe_worker.exe")
@@ -903,7 +903,7 @@ def _get_cpu_name():
                 val, _ = winreg.QueryValueEx(k, "ProcessorNameString")
                 if val and str(val).strip():
                     return str(val).strip()
-        except Exception:
+        except OSError:
             pass
     return platform.processor() or "Unknown CPU"
 
@@ -930,7 +930,7 @@ def _get_ram_info_gb():
                     round(stat_obj.ullTotalPhys / (1024 ** 3), 1),
                     round(stat_obj.ullAvailPhys / (1024 ** 3), 1),
                 )
-        except Exception:
+        except (OSError, AttributeError, ValueError):
             pass
     return 0.0, 0.0
 
@@ -962,7 +962,7 @@ def detect_hardware_specs():
                 gpu_name = parts[0]
                 vram_total_gb = round(float(parts[1]) / 1024.0, 1)
                 vram_free_gb = round(float(parts[2]) / 1024.0, 1)
-    except Exception:
+    except (OSError, subprocess.SubprocessError, ValueError):
         pass
 
     cuda_installed = bool(cuda_manager.is_cuda_installed())
@@ -974,7 +974,7 @@ def detect_hardware_specs():
         ct2_cuda_count = int(ctranslate2.get_cuda_device_count())
         if ct2_cuda_count > 0:
             ct2_cuda_types = sorted(ctranslate2.get_supported_compute_types("cuda"))
-    except Exception:
+    except (ImportError, OSError, RuntimeError, ValueError):
         pass
 
     ht_status = vocal_separator.get_status(force_refresh=False)
