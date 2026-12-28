@@ -1101,6 +1101,19 @@ def hunt_target_words(
     return mute_regions
 
 
+def normalize_mute_mode_and_bleep(mute_mode, bleep_style="1000hz", use_bleep=False):
+    """Map UI censor mode aliases ('soft_chime', 'custom_wav') onto FFmpeg/worker modes."""
+    m = (mute_mode or "silence").strip().lower()
+    bs = (bleep_style or "1000hz").strip().lower()
+    if m == "soft_chime":
+        return "bleep", "soft_chime"
+    if m == "custom_wav":
+        return "bleep", "custom_wav"
+    if use_bleep and m == "silence":
+        return "bleep", bs
+    return m, bs
+
+
 def apply_censor(
     original_mp4,
     json_path,
@@ -1278,8 +1291,9 @@ def apply_censor(
         )
         return res.returncode == 0
 
-    if use_bleep and mute_mode == "silence":
-        mute_mode = "bleep"
+    mute_mode, bleep_style = normalize_mute_mode_and_bleep(
+        mute_mode, bleep_style, use_bleep=use_bleep
+    )
 
     # Optional 1-click synced subtitle censoring (prepared once and shared by AI & FFmpeg paths)
     censored_srt_path = None
@@ -1352,12 +1366,16 @@ def apply_censor(
 
     p_lo, p_hi = progress_range
 
-    # ── HTDemucs Surgical Vocal-Only Mute path (single-pass for 1 or N version tracks!) ──
+    # ── AI Surgical Vocal/Dialogue Mute path (single-pass for 1 or N version tracks!) ──
     if vocal_only_mute:
         import vocal_separator
         if vocal_separator.is_available():
+            req_sep_eng = (cfg.get("vocal_separator_engine") or "htdemucs").strip().lower()
+            _res_eid, sep_eng_name, _, _, _ = vocal_separator.resolve_separator_engine(
+                req_sep_eng, for_extraction=False
+            )
             print(
-                f"INFO: HTDemucs AI Vocal-Only Mute active ({sel_channels}ch {layout_str or 'default'} "
+                f"INFO: {sep_eng_name} AI Vocal-Only Mute active ({sel_channels}ch {layout_str or 'default'} "
                 f"@ {sel_sr} Hz, mode={mute_mode}) - vocals & L/R reverb stripped during profanity; music & FX preserved.",
                 flush=True,
             )
@@ -1396,6 +1414,7 @@ def apply_censor(
                         audio_start_time=selected_track.get("start_time"),
                         total_duration=total_duration,
                         progress_range=(p_lo, ai_prog_end),
+                        engine=req_sep_eng,
                     )
                 elif engine_shared.is_cancelled():
                     ai_ok = False
@@ -1524,7 +1543,7 @@ def apply_censor(
                     remux_cmd.extend(codec_args_ai)
                     remux_cmd.extend(["-progress", "pipe:1", "-nostats", final_output])
 
-                    print("Remuxing HTDemucs vocal-muted audio into final output...", flush=True)
+                    print(f"Remuxing {sep_eng_name} vocal-muted audio into final output...", flush=True)
                     proc_mux = subprocess.Popen(
                         remux_cmd,
                         stdout=subprocess.PIPE,
@@ -1586,16 +1605,16 @@ def apply_censor(
                         if censored_sub_meta and os.path.isdir(censored_sub_meta[1]):
                             import shutil
                             shutil.rmtree(censored_sub_meta[1], ignore_errors=True)
-                        print("Success! Your final Plex-ready file is saved (HTDemucs Vocal-Only Mute).", flush=True)
+                        print(f"Success! Your final Plex-ready file is saved ({sep_eng_name} Vocal-Only Mute).", flush=True)
                         return True
                     print(
-                        f"WARNING: HTDemucs remux exited with code {proc_mux.returncode} - falling back to standard FFmpeg mute.",
+                        f"WARNING: {sep_eng_name} remux exited with code {proc_mux.returncode} - falling back to standard FFmpeg mute.",
                         flush=True,
                     )
                 elif engine_shared.is_cancelled():
                     return False
                 else:
-                    print("WARNING: HTDemucs vocal muting failed - falling back to standard FFmpeg mute.", flush=True)
+                    print(f"WARNING: {sep_eng_name} vocal muting failed - falling back to standard FFmpeg mute.", flush=True)
             finally:
                 import shutil
                 shutil.rmtree(ai_temp_dir, ignore_errors=True)

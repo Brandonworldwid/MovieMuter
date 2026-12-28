@@ -1,13 +1,17 @@
 """FastAPI application serving MovieMuter Pro v4.0 REST API, WebSockets, and static UI."""
 
 import asyncio
+import io
 import json
+import math
 import os
 import secrets
 import shutil
+import struct
 import subprocess
 import tempfile
 import urllib.request
+import wave
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
@@ -109,6 +113,99 @@ def _format_duration(dur_sec: float) -> str:
     return f"{hrs}h {mins}m {secs}s" if hrs > 0 else f"{mins}m {secs}s"
 
 
+def _synthesize_censor_preview_wav(effect: str, bleep_style: str = "1000hz") -> bytes:
+    """Generate a short 44.1 kHz mono 16-bit PCM WAV sample for built-in censor effects."""
+    sr = 44100
+    eff = (effect or "bleep").strip().lower()
+    bs = (bleep_style or "1000hz").strip().lower()
+    if eff == "bleep" and bs == "soft_chime":
+        eff = "soft_chime"
+
+    if eff in ("bleep", "1000hz"):
+        dur = 0.55
+        n = int(sr * dur)
+        fade = max(1, int(sr * 0.008))
+        samples = []
+        for i in range(n):
+            t = i / sr
+            env = 1.0
+            if i < fade:
+                env = 0.5 - 0.5 * math.cos(math.pi * i / fade)
+            elif i >= n - fade:
+                env = 0.5 - 0.5 * math.cos(math.pi * (n - 1 - i) / fade)
+            val = 0.25 * env * math.sin(2.0 * math.pi * 1000.0 * t)
+            samples.append(max(-32767, min(32767, int(round(val * 32767.0)))))
+    elif eff == "soft_chime":
+        dur = 0.65
+        n = int(sr * dur)
+        fade = max(1, int(sr * 0.010))
+        samples = []
+        for i in range(n):
+            t = i / sr
+            env = math.exp(-3.2 * t)
+            if i < fade:
+                env *= 0.5 - 0.5 * math.cos(math.pi * i / fade)
+            val = env * (
+                0.22 * math.sin(2.0 * math.pi * 528.0 * t)
+                + 0.11 * math.sin(2.0 * math.pi * 792.0 * t)
+            )
+            samples.append(max(-32767, min(32767, int(round(val * 32767.0)))))
+    elif eff == "muffle":
+        dur = 0.65
+        n = int(sr * dur)
+        fade = max(1, int(sr * 0.015))
+        samples = []
+        for i in range(n):
+            t = i / sr
+            env = 1.0
+            if i < fade:
+                env = 0.5 - 0.5 * math.cos(math.pi * i / fade)
+            elif i >= n - fade:
+                env = 0.5 - 0.5 * math.cos(math.pi * (n - 1 - i) / fade)
+            mod = 0.72 + 0.28 * math.sin(2.0 * math.pi * 4.5 * t)
+            val = 0.22 * env * mod * (
+                0.75 * math.sin(2.0 * math.pi * 220.0 * t)
+                + 0.25 * math.sin(2.0 * math.pi * 330.0 * t)
+            )
+            samples.append(max(-32767, min(32767, int(round(val * 32767.0)))))
+    elif eff == "reverse":
+        dur = 0.65
+        n = int(sr * dur)
+        fade = max(1, int(sr * 0.012))
+        forward = []
+        phase = 0.0
+        for i in range(n):
+            frac = i / max(1, n - 1)
+            freq = 280.0 - 110.0 * frac
+            phase += 2.0 * math.pi * freq / sr
+            env = math.exp(-3.6 * frac)
+            if i < fade:
+                env *= 0.5 - 0.5 * math.cos(math.pi * i / fade)
+            val = 0.22 * env * (
+                0.65 * math.sin(phase)
+                + 0.25 * math.sin(2.0 * phase)
+                + 0.10 * math.sin(3.0 * phase)
+            )
+            forward.append(max(-32767, min(32767, int(round(val * 32767.0)))))
+        samples = list(reversed(forward))
+    elif eff == "silence":
+        n = int(sr * 0.40)
+        samples = [0] * n
+    else:
+        raise ValueError(f"Unknown censor effect: {effect}")
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return buf.getvalue()
+
+
+_ALLOWED_PREVIEW_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac"}
+
+
 def _format_resolution(vs: Dict[str, Any]) -> str:
     w, h = vs.get("width"), vs.get("height")
     if not w or not h:
@@ -182,6 +279,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "cuda_installed": cuda_manager.is_cuda_installed(),
             "cuda_dir": cuda_manager.get_cuda_dir(),
             "htdemucs": demucs_st,
+            "separator_engines": vocal_separator.SEPARATOR_ENGINES,
             "whisper_models": _list_cached_whisper_models(),
             "hf_cache_dirs": engine_shared.get_whisper_cache_search_dirs(),
         }
@@ -447,6 +545,79 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             return Response(content=data, media_type="audio/wav", headers={"Cache-Control": "no-store"})
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    @app.get("/api/audio/censor-preview")
+    def audio_censor_preview(
+        effect: str = Query("bleep"),
+        bleep_style: str = Query("1000hz"),
+        custom_wav: str = Query(""),
+    ):
+        eff = (effect or "bleep").strip().lower()
+        bs = (bleep_style or "1000hz").strip().lower()
+        if eff == "custom_wav" or (eff == "bleep" and bs == "custom_wav"):
+            wav_path = (custom_wav or "").strip() or (load_settings_dict().get("custom_bleep_wav") or "").strip()
+            if not wav_path:
+                raise HTTPException(status_code=404, detail="Select a custom .WAV file first.")
+            ext = os.path.splitext(wav_path)[1].lower()
+            if ext not in _ALLOWED_PREVIEW_EXTS:
+                raise HTTPException(status_code=400, detail=f"Unsupported audio file type: {ext or 'none'}")
+            if not os.path.isfile(wav_path):
+                raise HTTPException(status_code=404, detail="Custom audio file not found.")
+
+            # Fast path for standard 16-bit PCM .wav <= 10 MB (capped to 10s)
+            if ext == ".wav" and os.path.getsize(wav_path) <= 10 * 1024 * 1024:
+                try:
+                    with wave.open(wav_path, "rb") as wf_in:
+                        ch = wf_in.getnchannels()
+                        sw = wf_in.getsampwidth()
+                        sr = wf_in.getframerate()
+                        n_frames = wf_in.getnframes()
+                        if sw == 2 and ch in (1, 2) and sr > 0:
+                            raw = wf_in.readframes(min(n_frames, sr * 10))
+                            buf = io.BytesIO()
+                            with wave.open(buf, "wb") as wf_out:
+                                wf_out.setnchannels(ch)
+                                wf_out.setsampwidth(2)
+                                wf_out.setframerate(sr)
+                                wf_out.writeframes(raw)
+                            return Response(
+                                content=buf.getvalue(),
+                                media_type="audio/wav",
+                                headers={"Cache-Control": "no-store"},
+                            )
+                except Exception:
+                    pass
+
+            ffmpeg = engine_shared.resolve_ffmpeg()
+            tmp_dir = tempfile.mkdtemp(prefix="mm_cprev_")
+            out_wav = os.path.join(tmp_dir, "preview.wav")
+            try:
+                cmd = [
+                    ffmpeg, "-y", "-loglevel", "error",
+                    "-i", wav_path,
+                    "-t", "10",
+                    "-vn", "-ac", "2", "-ar", "44100", "-acodec", "pcm_s16le",
+                    out_wav,
+                ]
+                proc = subprocess.run(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=20, creationflags=engine_shared.SUBPROCESS_FLAGS,
+                )
+                if proc.returncode != 0 or not os.path.isfile(out_wav):
+                    raise HTTPException(status_code=500, detail="Could not decode custom audio file.")
+                with open(out_wav, "rb") as f:
+                    data = f.read()
+                return Response(content=data, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+            finally:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        if eff not in ("bleep", "1000hz", "soft_chime", "muffle", "reverse", "silence"):
+            raise HTTPException(status_code=400, detail=f"Unknown censor effect: {effect}")
+        return Response(
+            content=_synthesize_censor_preview_wav(eff, bs),
+            media_type="audio/wav",
+            headers={"Cache-Control": "no-store"},
+        )
 
     # ── Subtitles ───────────────────────────────────────────────────────────
     @app.post("/api/subtitles/streams")

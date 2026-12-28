@@ -33,7 +33,7 @@ jobs:
         run: python sync_version.py --check
 
       - name: Run pyflakes static analysis
-        run: python -m pyflakes (Get-ChildItem *.py | ForEach-Object { $_.FullName }) (Get-ChildItem backend\*.py | ForEach-Object { $_.FullName })
+        run: python -m pyflakes (Get-ChildItem *.py | ForEach-Object { $_.FullName }) (Get-ChildItem backend\*.py | ForEach-Object { $_.FullName }) (Get-ChildItem sep_models\*.py | ForEach-Object { $_.FullName })
 
       - name: Build React frontend
         working-directory: frontend
@@ -47,6 +47,7 @@ jobs:
           python tests/test_express_mode.py
           python tests/test_sniper_mode.py
           python tests/test_model_manager.py
+          python tests/test_sep_engines.py
           python tests/test_v3_regressions.py
           python tests/test_fuzzy_hardening.py
           python tests/test_v32_features.py --ci

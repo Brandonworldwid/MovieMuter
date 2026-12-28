@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { Toggle } from '../components/Toggle'
 import { basename, nativeOpenPath, nativePickFiles, nativePickFolder, nativeReveal } from '../lib/api'
+import { useCensorPreview } from '../lib/audioPreview'
 import type { HealthInfo, JobState, MediaProbe, SettingsMap } from '../lib/types'
 
 interface MuterPageProps {
@@ -105,6 +106,24 @@ export function MuterPage({
   const [savingPreset, setSavingPreset] = useState(false)
   const [newPresetName, setNewPresetName] = useState('')
   const [wordFilter, setWordFilter] = useState('')
+  const [previewNote, setPreviewNote] = useState('')
+  const preview = useCensorPreview((msg) => setPreviewNote(msg))
+
+  const handlePreviewCurrentEffect = () => {
+    const mode = settings?.mute_mode || 'silence'
+    setPreviewNote('')
+    if (mode === 'silence') {
+      setPreviewNote('Silence mutes flagged words cleanly to 0 dB (silent drop).')
+    } else if (mode === 'custom_wav' && !(settings?.custom_bleep_wav || '').trim()) {
+      setPreviewNote('Select a custom .WAV file in Settings → Audio & Output first.')
+      return
+    }
+    preview.togglePlay('muter_effect', {
+      effect: mode,
+      bleepStyle: mode === 'bleep' ? '1000hz' : settings?.bleep_style,
+      customWav: settings?.custom_bleep_wav,
+    })
+  }
 
   const wordCounts = useMemo(() => {
     if (Object.keys(job.word_counts).length > 0) return job.word_counts
@@ -135,6 +154,21 @@ export function MuterPage({
     media?.has_cached_transcript || Object.keys(job.word_counts).length > 0
   )
 
+  const SEP_ENGINE_LABELS: Record<string, string> = {
+    bandit_dnr: 'Cinema DnR (Bandit-64)',
+    dbs_tiger_dnr: 'Cinema DnR (DBS-TIGER)',
+    bs_roformer: 'BS-RoFormer',
+    mel_band_roformer: 'Mel-Band RoFormer',
+    htdemucs: 'HTDemucs AI',
+  }
+  const activeSepEngine = (settings?.vocal_separator_engine || 'htdemucs').toLowerCase()
+  const activeSepLabel = SEP_ENGINE_LABELS[activeSepEngine] || 'HTDemucs AI'
+  const sepEngineMap = health?.htdemucs?.engines || {}
+  const activeSepAvailable =
+    activeSepEngine === 'htdemucs'
+      ? Boolean(health?.htdemucs?.available)
+      : Boolean(sepEngineMap[activeSepEngine]?.available)
+
   const audioMode: 'htdemucs' | 'standard' | 'center' = settings?.vocal_only_mute
     ? 'htdemucs'
     : settings?.center_only_mute
@@ -143,7 +177,7 @@ export function MuterPage({
 
   const audioModeLabel =
     audioMode === 'htdemucs'
-      ? 'HTDemucs Vocal-Only'
+      ? `${activeSepLabel} Vocal-Only`
       : audioMode === 'center'
         ? 'Center-Only (5.1)'
         : 'Standard FFmpeg'
@@ -567,7 +601,11 @@ export function MuterPage({
                   <span className="text-xs text-[var(--text-muted)]">Censor effect:</span>
                   <select
                     value={settings?.mute_mode || 'silence'}
-                    onChange={(e) => onUpdateSetting({ mute_mode: e.target.value })}
+                    onChange={(e) => {
+                      preview.stop()
+                      setPreviewNote('')
+                      onUpdateSetting({ mute_mode: e.target.value })
+                    }}
                     disabled={job.busy}
                     className="h-9 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-[13px]"
                   >
@@ -577,8 +615,30 @@ export function MuterPage({
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    title="Preview selected censor effect"
+                    aria-label="Preview selected censor effect"
+                    onClick={handlePreviewCurrentEffect}
+                    className={`h-9 w-9 rounded-lg inline-flex items-center justify-center border shrink-0 transition cursor-pointer ${
+                      preview.playingKey === 'muter_effect'
+                        ? 'bg-[var(--danger)] border-[var(--danger)] text-white'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white'
+                    }`}
+                  >
+                    {preview.playingKey === 'muter_effect' ? (
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    )}
+                  </button>
                 </div>
               </div>
+              {previewNote && (
+                <p className="text-xs text-[var(--text-muted)] bg-[var(--bg-elevated)]/60 border border-[var(--border-subtle)] rounded-lg px-3 py-1.5">
+                  {previewNote}
+                </p>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
@@ -592,10 +652,12 @@ export function MuterPage({
                 >
                   <div className="flex items-center gap-2 text-sm font-semibold">
                     <Sparkles className="w-4 h-4 text-[#c084fc]" />
-                    HTDemucs AI
+                    <span className="truncate">{activeSepLabel}</span>
                   </div>
                   <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
-                    Vocal-only muting; keeps music and sound effects intact.
+                    {activeSepEngine === 'bandit_dnr' || activeSepEngine === 'dbs_tiger_dnr'
+                      ? '3-stem film/TV dialogue isolation; keeps music & SFX intact.'
+                      : 'Vocal-only muting; keeps music and sound effects intact.'}
                   </p>
                 </button>
 
@@ -636,9 +698,49 @@ export function MuterPage({
                 </button>
               </div>
 
+              {audioMode === 'htdemucs' && (
+                <div className="flex items-center justify-between gap-3 flex-wrap rounded-xl bg-[var(--bg-elevated)]/55 border border-[var(--border-subtle)] px-3.5 py-2.5">
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <Sparkles className="w-3.5 h-3.5 text-[#c084fc]" />
+                    <span className="font-medium text-[var(--text-primary)]">AI Separation Model</span>
+                  </div>
+                  <select
+                    value={activeSepEngine}
+                    disabled={job.busy}
+                    onChange={(e) => onUpdateSetting({ vocal_separator_engine: e.target.value })}
+                    className="h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2.5 text-xs"
+                  >
+                    {(['bandit_dnr', 'dbs_tiger_dnr', 'bs_roformer', 'mel_band_roformer', 'htdemucs'] as const).map(
+                      (eid) => {
+                        const cached = Boolean(sepEngineMap[eid]?.available)
+                        const tag =
+                          eid === 'htdemucs'
+                            ? cached
+                              ? 'Cached'
+                              : 'Built-in'
+                            : cached
+                              ? 'Cached'
+                              : 'Download in Settings'
+                        return (
+                          <option key={eid} value={eid}>
+                            {SEP_ENGINE_LABELS[eid]} ({tag})
+                          </option>
+                        )
+                      }
+                    )}
+                  </select>
+                </div>
+              )}
+
               {audioMode === 'htdemucs' && !health?.htdemucs?.available && (
                 <p className="text-xs text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded-xl px-4 py-2.5 leading-relaxed">
-                  HTDemucs runtime is not installed yet — install it in Settings → AI & Runtimes, or runs will fall back to Standard FFmpeg.
+                  AI separation runtime is not installed yet — install it in Settings → AI & Runtimes, or runs will fall back to Standard FFmpeg.
+                </p>
+              )}
+
+              {audioMode === 'htdemucs' && health?.htdemucs?.available && activeSepEngine !== 'htdemucs' && !activeSepAvailable && (
+                <p className="text-xs text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded-xl px-4 py-2.5 leading-relaxed">
+                  {activeSepLabel} is not downloaded yet — runs will fall back to HTDemucs until you download it in Settings → AI & Runtimes.
                 </p>
               )}
             </div>

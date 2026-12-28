@@ -790,6 +790,7 @@ class JobManager:
 
                 ok = (not self._cancel_event.is_set()) and proc.returncode == 0
                 if ok:
+                    vocal_separator.clear_status_cache()
                     msg = f"Downloaded {model_id}."
                 elif self._cancel_event.is_set():
                     msg = f"Cancelled download of {model_id}."

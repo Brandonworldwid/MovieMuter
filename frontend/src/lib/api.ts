@@ -67,6 +67,21 @@ export function getClipUrl(params: {
   return `/api/verify/clip?${qs.toString()}`
 }
 
+export function getCensorPreviewUrl(params: {
+  effect: string
+  bleepStyle?: string
+  customWav?: string
+}): string {
+  const qs = new URLSearchParams({
+    effect: params.effect,
+    bleep_style: params.bleepStyle || '1000hz',
+  })
+  if (params.customWav) qs.set('custom_wav', params.customWav)
+  const token = getAuthToken()
+  if (token) qs.set('token', token)
+  return `/api/audio/censor-preview?${qs.toString()}`
+}
+
 export function connectEvents(onEvent: (evt: any) => void, onStatus?: (connected: boolean) => void): () => void {
   let ws: WebSocket | null = null
   let closed = false

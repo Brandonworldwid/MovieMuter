@@ -31,6 +31,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "dialogue_boost": False,
     "vocal_separation": True,
     "vocal_only_mute": True,
+    "vocal_separator_engine": "htdemucs",
     "center_only_mute": False,
     "fast_htdemucs_gate": False,
     "mute_mode": "silence",

@@ -7,9 +7,11 @@ import {
   FolderOpen,
   Gauge,
   HardDrive,
+  Play,
   RefreshCw,
   Save,
   Sliders,
+  Sparkles,
   Square,
   Trash2,
   Volume2,
@@ -18,11 +20,13 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { Toggle } from '../components/Toggle'
 import { api, nativePickFiles, nativePickFolder } from '../lib/api'
+import { useCensorPreview } from '../lib/audioPreview'
 import type {
   JobState,
   ModelCatalogItem,
   ModelCatalogResponse,
   RuntimeStatus,
+  SeparatorEngineInfo,
   SettingsMap,
 } from '../lib/types'
 
@@ -67,6 +71,25 @@ export function SettingsPage({
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null)
   const [deletingId, setDeletingId] = useState('')
   const prevJobTypeRef = useRef(job.job_type)
+  const preview = useCensorPreview((msg) => onToast(msg, 'error'))
+
+  const handlePreviewEffect = (
+    key: string,
+    effect: string,
+    opts?: { bleepStyle?: string; customWav?: string }
+  ) => {
+    if (effect === 'silence') {
+      onToast('Silence mutes flagged words cleanly to 0 dB (silent drop).', 'info')
+    } else if (effect === 'custom_wav' && !(opts?.customWav || '').trim()) {
+      onToast('Select a custom .WAV file first.', 'info')
+      return
+    }
+    preview.togglePlay(key, {
+      effect,
+      bleepStyle: opts?.bleepStyle,
+      customWav: opts?.customWav,
+    })
+  }
 
   const refreshCatalog = useCallback(async () => {
     try {
@@ -300,33 +323,115 @@ export function SettingsPage({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
               <h2 className="text-sm font-semibold">Censor Effect & Timing</h2>
+              <div className="space-y-2">
+                <span className="text-xs text-[var(--text-muted)] block">Mute Effect</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(
+                    [
+                      ['silence', 'Silence', 'Clean 0 dB drop'],
+                      ['reverse', 'Reverse-Vocal Scramble', 'Backwards vocal feel'],
+                      ['muffle', '350 Hz Low-Pass Muffle', 'Soft muffled drop'],
+                      ['bleep', '1 kHz Bleep', 'Classic broadcast tone'],
+                      ['soft_chime', 'Soft Chime', '528 + 792 Hz chord'],
+                      ['custom_wav', 'Custom .WAV', 'Your own sound clip'],
+                    ] as const
+                  ).map(([val, label, hint]) => {
+                    const selected = draft.mute_mode === val
+                    const pKey = `effect:${val}`
+                    const isPlaying = preview.playingKey === pKey
+                    return (
+                      <div
+                        key={val}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setField('mute_mode', val)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            setField('mute_mode', val)
+                          }
+                        }}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                          selected
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/12'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-semibold truncate">{label}</div>
+                          <div className="text-[10.5px] text-[var(--text-muted)] truncate">{hint}</div>
+                        </div>
+                        <button
+                          type="button"
+                          title={isPlaying ? `Stop ${label} preview` : `Play ${label} preview`}
+                          aria-label={isPlaying ? `Stop ${label} preview` : `Play ${label} preview`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handlePreviewEffect(pKey, val, {
+                              bleepStyle: val === 'bleep' ? '1000hz' : draft.bleep_style,
+                              customWav: val === 'custom_wav' ? draft.custom_bleep_wav : undefined,
+                            })
+                          }}
+                          className={`h-8 w-8 rounded-lg inline-flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            isPlaying
+                              ? 'bg-[var(--danger)] text-white'
+                              : 'bg-black/25 hover:bg-[var(--accent)] text-[var(--text-secondary)] hover:text-white'
+                          }`}
+                        >
+                          {isPlaying ? (
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3.5 text-[13px]">
-                <label className="space-y-1.5">
-                  <span className="text-xs text-[var(--text-muted)]">Mute Effect</span>
-                  <select
-                    value={draft.mute_mode}
-                    onChange={(e) => setField('mute_mode', e.target.value)}
-                    className="w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3"
-                  >
-                    <option value="silence">Silence</option>
-                    <option value="reverse">Reverse-Vocal Scramble</option>
-                    <option value="muffle">350 Hz Low-Pass Muffle</option>
-                    <option value="bleep">1 kHz Bleep</option>
-                    <option value="soft_chime">Soft Chime</option>
-                    <option value="custom_wav">Custom .WAV</option>
-                  </select>
-                </label>
-                <label className="space-y-1.5">
+                <div className="space-y-1.5 col-span-2">
                   <span className="text-xs text-[var(--text-muted)]">Bleep Style</span>
-                  <select
-                    value={draft.bleep_style}
-                    onChange={(e) => setField('bleep_style', e.target.value)}
-                    className="w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3"
-                  >
-                    <option value="1000hz">1000 Hz Classic</option>
-                    <option value="soft_chime">Soft Chime</option>
-                  </select>
-                </label>
+                  <div className="flex gap-2">
+                    <select
+                      value={draft.bleep_style}
+                      onChange={(e) => setField('bleep_style', e.target.value)}
+                      className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3"
+                    >
+                      <option value="1000hz">1000 Hz Classic</option>
+                      <option value="soft_chime">Soft Chime</option>
+                    </select>
+                    <button
+                      type="button"
+                      title={
+                        preview.playingKey === 'bleep_style'
+                          ? 'Stop bleep preview'
+                          : 'Play bleep preview'
+                      }
+                      aria-label={
+                        preview.playingKey === 'bleep_style'
+                          ? 'Stop bleep preview'
+                          : 'Play bleep preview'
+                      }
+                      onClick={() =>
+                        handlePreviewEffect('bleep_style', 'bleep', {
+                          bleepStyle: draft.bleep_style || '1000hz',
+                        })
+                      }
+                      className={`h-10 w-10 rounded-xl inline-flex items-center justify-center border shrink-0 transition cursor-pointer ${
+                        preview.playingKey === 'bleep_style'
+                          ? 'bg-[var(--danger)] border-[var(--danger)] text-white'
+                          : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white'
+                      }`}
+                    >
+                      {preview.playingKey === 'bleep_style' ? (
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                      )}
+                    </button>
+                  </div>
+                </div>
                 <label className="space-y-1.5">
                   <span className="text-xs text-[var(--text-muted)]">Start Padding (s)</span>
                   <input
@@ -368,6 +473,35 @@ export function SettingsPage({
                     placeholder="Path to custom .wav file..."
                     className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                   />
+                  <button
+                    type="button"
+                    title={
+                      preview.playingKey === 'custom_wav_input'
+                        ? 'Stop custom audio preview'
+                        : 'Play custom audio preview'
+                    }
+                    aria-label={
+                      preview.playingKey === 'custom_wav_input'
+                        ? 'Stop custom audio preview'
+                        : 'Play custom audio preview'
+                    }
+                    onClick={() =>
+                      handlePreviewEffect('custom_wav_input', 'custom_wav', {
+                        customWav: draft.custom_bleep_wav,
+                      })
+                    }
+                    className={`h-10 w-10 rounded-xl inline-flex items-center justify-center border shrink-0 transition cursor-pointer ${
+                      preview.playingKey === 'custom_wav_input'
+                        ? 'bg-[var(--danger)] border-[var(--danger)] text-white'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white'
+                    }`}
+                  >
+                    {preview.playingKey === 'custom_wav_input' ? (
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    )}
+                  </button>
                   <button
                     onClick={async () => {
                       const f = await nativePickFiles(
@@ -470,9 +604,82 @@ export function SettingsPage({
         )}
 
         {/* AI & RUNTIMES TAB */}
-        {tab === 'ai' && (
+        {tab === 'ai' && (() => {
+          const fallbackEngines: SeparatorEngineInfo[] = [
+            {
+              id: 'bandit_dnr',
+              name: 'Cinema DnR — Bandit-64',
+              short_name: 'Cinema DnR (Bandit-64)',
+              category: 'cinema_dnr',
+              model_id: 'bandit_dnr',
+              benchmark: '64-band DnR (Speech/FX/Music) · 142 MB',
+              recommended_for: 'Best overall Movies & TV Shows',
+              description: '3-stem film/TV separator splitting Dialogue, Music, and SFX.',
+              pros: ['Protects explosions & gunfire; distinguishes sung lyrics from spoken swears'],
+              cons: ['Heavier than HTDemucs on full-movie extraction'],
+            },
+            {
+              id: 'dbs_tiger_dnr',
+              name: 'Cinema DnR — DBS-TIGER',
+              short_name: 'Cinema DnR (DBS-TIGER)',
+              category: 'cinema_dnr',
+              model_id: 'dbs_tiger_dnr',
+              benchmark: '15.90 dB Speech SI-SDR · 3.9 MB',
+              recommended_for: 'Fastest Cinema Filtering / Express Mode / CPU',
+              description: 'Ultra-light 1.0M-param Dynamic Band Splitting 3-stem cinema model.',
+              pros: ['Tiny 3.9 MB model with 15.90 dB dialogue isolation; fast on CPU/laptops'],
+              cons: ['Slightly lower music/SFX fidelity than Bandit-64 on dense scores'],
+            },
+            {
+              id: 'bs_roformer',
+              name: 'BS-RoFormer Vocals (viperx)',
+              short_name: 'BS-RoFormer',
+              category: 'music_vocal',
+              model_id: 'bs_roformer',
+              benchmark: '12.97 dB Vocal SDR · 610 MB',
+              recommended_for: 'Music/Song Muting, Musicals & Hardest Bleed',
+              description: 'Top-tier band-split RoPE transformer for pure vocal isolation.',
+              pros: ['Highest raw vocal isolation (+3.8 dB SDR over HTDemucs)'],
+              cons: ['610 MB download; treats sung lyrics the same as spoken dialogue'],
+            },
+            {
+              id: 'mel_band_roformer',
+              name: 'Mel-Band RoFormer Vocals (viperx)',
+              short_name: 'Mel-Band RoFormer',
+              category: 'music_vocal',
+              model_id: 'mel_band_roformer',
+              benchmark: '11.43 dB Vocal SDR · 961 MB',
+              recommended_for: 'Smooth Backing Music & Soundtrack Preservation',
+              description: 'Perceptual mel-band transformer with smooth instrumental bed.',
+              pros: ['Lowest-artifact music bed after removing vocals'],
+              cons: ['Largest download (961 MB); treats sung lyrics as dialogue'],
+            },
+            {
+              id: 'htdemucs',
+              name: 'HTDemucs (4-Stem)',
+              short_name: 'HTDemucs AI',
+              category: 'htdemucs',
+              model_id: 'htdemucs',
+              benchmark: '~9.0 dB Vocal SDR · 84 MB',
+              recommended_for: 'Fast All-Rounder & Default Built-In Engine',
+              description: 'Fast 4-stem music separator (vocals/drums/bass/other).',
+              pros: ['Small 84 MB model and ~73x real-time on RTX 3060'],
+              cons: ['Trained on music rather than film SFX'],
+            },
+          ]
+          const sepEngines =
+            runtime?.separator_engines && runtime.separator_engines.length > 0
+              ? runtime.separator_engines
+              : fallbackEngines
+          const activeSepId = (draft.vocal_separator_engine || 'htdemucs').toLowerCase()
+          const selectedEng = sepEngines.find((e) => e.id === activeSepId) || sepEngines[sepEngines.length - 1]
+          const engAvailMap = runtime?.htdemucs?.engines || {}
+          const selectedEngCached = Boolean(engAvailMap[selectedEng.id]?.available)
+
+          return (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+            <div className="lg:col-span-6 space-y-5">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
               <h2 className="text-sm font-semibold">Whisper Transcription Settings</h2>
               <div className="grid grid-cols-2 gap-3.5 text-[13px]">
                 <label className="space-y-1.5">
@@ -589,6 +796,95 @@ export function SettingsPage({
                   </button>
                 </div>
               </div>
+            </div>
+
+            {/* Vocal / Dialogue Separation Engine Selector */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#c084fc]" />
+                  Vocal / Dialogue Separation Engine
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Pick Cinema DnR for movies/TV or RoFormer for music & hardest vocal bleed
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {sepEngines.map((eng) => {
+                  const active = activeSepId === eng.id
+                  const cached = Boolean(engAvailMap[eng.id]?.available)
+                  return (
+                    <button
+                      key={eng.id}
+                      type="button"
+                      onClick={() => setField('vocal_separator_engine', eng.id)}
+                      className={`text-left rounded-xl border p-3 transition cursor-pointer ${
+                        active
+                          ? 'border-[#a855f7] bg-[#a855f7]/12'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold truncate">{eng.short_name}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0 ${
+                            cached
+                              ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                              : 'bg-white/10 text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {cached ? 'Cached' : eng.id === 'htdemucs' ? 'Built-in' : 'Download'}
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-[#d8b4fe] mt-1 truncate">
+                        {eng.recommended_for}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="rounded-xl bg-[var(--bg-elevated)]/65 border border-[var(--border-subtle)] p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-semibold text-[var(--text-primary)]">{selectedEng.name}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--accent)]/15 text-[var(--accent)]">
+                    {selectedEng.benchmark}
+                  </span>
+                </div>
+                <p className="text-[11.5px] text-[var(--text-muted)]">{selectedEng.description}</p>
+                <div className="space-y-1 pt-1">
+                  {selectedEng.pros.map((p) => (
+                    <div key={p} className="text-[11px] text-[var(--success)] leading-snug">
+                      + {p}
+                    </div>
+                  ))}
+                  {selectedEng.cons.map((c) => (
+                    <div key={c} className="text-[11px] text-[var(--warning)] leading-snug">
+                      - {c}
+                    </div>
+                  ))}
+                </div>
+                {!selectedEngCached && selectedEng.id !== 'htdemucs' && (
+                  <div className="pt-2 flex items-center justify-between gap-2 flex-wrap border-t border-[var(--border-subtle)]">
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Not cached yet — falls back to HTDemucs until downloaded.
+                    </span>
+                    <button
+                      disabled={job.busy}
+                      onClick={() =>
+                        api
+                          .post('/api/models/download', { model_id: selectedEng.model_id })
+                          .catch((e) => onToast(e.message, 'error'))
+                      }
+                      className="h-7 px-3 inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> Download
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
             </div>
 
             <div className="lg:col-span-6 space-y-5">
@@ -798,19 +1094,23 @@ export function SettingsPage({
                     Scanning local model caches...
                   </p>
                 ) : (
-                  <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                    {(['whisper', 'htdemucs', 'extra'] as const).map((group) => {
+                  <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+                    {(['cinema_dnr', 'music_vocal', 'whisper', 'extra'] as const).map((group) => {
                       const items: ModelCatalogItem[] =
                         group === 'extra'
                           ? catalog.extra_models
-                          : catalog.models.filter((m) => m.kind === group)
+                          : group === 'music_vocal'
+                            ? catalog.models.filter((m) => m.kind === 'music_vocal' || m.kind === 'htdemucs')
+                            : catalog.models.filter((m) => m.kind === group)
                       if (items.length === 0) return null
                       const heading =
-                        group === 'whisper'
-                          ? 'Whisper Speech Models'
-                          : group === 'htdemucs'
-                            ? 'HTDemucs Vocal Models'
-                            : 'Other Cached Models'
+                        group === 'cinema_dnr'
+                          ? 'Cinema DnR Models (Film & TV — Dialogue / Music / SFX)'
+                          : group === 'music_vocal'
+                            ? 'Music & Vocal Models'
+                            : group === 'whisper'
+                              ? 'Whisper Speech Models'
+                              : 'Other Cached Models'
                       return (
                         <div key={group} className="space-y-2">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -822,13 +1122,24 @@ export function SettingsPage({
                               job.job_type === 'model_download' &&
                               (job.model_download?.model_id === m.id || job.current_movie === m.id)
                             const dl = isDl ? job.model_download : null
+                            const isActiveWhisper = m.kind === 'whisper' && draft.whisper_model === m.id
+                            const isActiveSep =
+                              Boolean(m.engine_id) &&
+                              m.id !== 'htdemucs_ft' &&
+                              (draft.vocal_separator_engine || 'htdemucs') === m.engine_id
+                            const canUse =
+                              m.installed &&
+                              group !== 'extra' &&
+                              m.id !== 'htdemucs_ft' &&
+                              !isActiveWhisper &&
+                              !isActiveSep
                             return (
                               <div
                                 key={`${group}-${m.id}-${m.path}`}
                                 className="rounded-xl bg-[var(--bg-elevated)]/60 border border-[var(--border-subtle)]/70 p-3 space-y-2"
                               >
-                                <div className="flex items-center justify-between gap-3">
-                                  <div className="min-w-0 flex-1">
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="min-w-0 flex-1 space-y-1">
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <span className="text-[13px] font-semibold truncate">
                                         {m.name}
@@ -841,13 +1152,61 @@ export function SettingsPage({
                                           Cached
                                         </span>
                                       )}
+                                      {(isActiveWhisper || isActiveSep) && (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#a855f7]/20 text-[#d8b4fe]">
+                                          Active
+                                        </span>
+                                      )}
                                     </div>
-                                    <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 truncate">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      {m.benchmark && (
+                                        <span className="px-1.5 py-0.5 rounded bg-black/30 text-[10px] font-medium text-[var(--text-secondary)]">
+                                          {m.benchmark}
+                                        </span>
+                                      )}
+                                      {m.recommended_for && (
+                                        <span className="text-[10.5px] font-medium text-[var(--accent)]">
+                                          Best for: {m.recommended_for}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--text-muted)] leading-snug">
                                       {m.description}
                                     </div>
+                                    {((m.pros && m.pros.length > 0) || (m.cons && m.cons.length > 0)) && (
+                                      <div className="space-y-0.5 pt-0.5">
+                                        {(m.pros || []).map((p) => (
+                                          <div key={p} className="text-[10.5px] text-[var(--success)]/90 leading-snug">
+                                            + {p}
+                                          </div>
+                                        ))}
+                                        {(m.cons || []).map((c) => (
+                                          <div key={c} className="text-[10.5px] text-[var(--warning)]/90 leading-snug">
+                                            - {c}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
 
                                   <div className="flex items-center gap-1.5 shrink-0">
+                                    {canUse && (
+                                      <button
+                                        disabled={job.busy}
+                                        onClick={async () => {
+                                          const upd =
+                                            m.kind === 'whisper'
+                                              ? { whisper_model: m.id }
+                                              : { vocal_separator_engine: m.engine_id }
+                                          setDraft((prev) => ({ ...prev, ...upd }))
+                                          await onSave(upd)
+                                          onToast(`Switched to ${m.name}.`, 'success')
+                                        }}
+                                        className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg bg-[var(--accent)]/20 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white text-xs font-semibold disabled:opacity-40 transition cursor-pointer"
+                                      >
+                                        Use
+                                      </button>
+                                    )}
                                     {isDl ? (
                                       <button
                                         onClick={onCancel}
@@ -938,7 +1297,8 @@ export function SettingsPage({
               </div>
             </div>
           </div>
-        )}
+          )
+        })()}
 
         {/* AUTOMATION TAB */}
         {tab === 'automation' && (

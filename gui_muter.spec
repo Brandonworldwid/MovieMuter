@@ -71,6 +71,7 @@ a = Analysis(
     datas=[
         ('version.json', '.'),
         ('demucs_worker.py', 'workers'),
+        ('sep_models', 'workers/sep_models'),
         ('frontend/dist', 'frontend/dist'),
     ] + _WEBVIEW_DATAS,
     hiddenimports=[

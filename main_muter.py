@@ -354,20 +354,28 @@ def process_movie(
         audio_start_time = selected_track_info.get("start_time")
 
         dialogue_boost = bool(cfg.get("dialogue_boost", False))
-        # Default vocal_separation ON when HTDemucs is installed & user hasn't explicitly disabled it
+        # Default vocal_separation ON when AI separator runtime is installed & user hasn't disabled it
         demucs_available = vocal_separator.is_available()
         vocal_separation = bool(cfg.get("vocal_separation", demucs_available))
+        requested_sep_engine = (cfg.get("vocal_separator_engine") or "htdemucs").strip().lower()
         speech_capture_mode = (cfg.get("speech_capture_mode") or "balanced").strip().lower()
         if cfg.get("disable_vad", False):
             speech_capture_mode = "max_capture"
         lang_setting = (cfg.get("language") or "en").strip().lower()
         prompt_setting = (cfg.get("initial_prompt") or "").strip()
 
-        # CRITICAL: When HTDemucs vocal separation is active, feed the FULL stereo mix
+        # CRITICAL: When AI vocal/dialogue separation is active, feed the FULL stereo mix
         # (NOT center-only!) so panned FL/FR dialogue & off-screen voices are NEVER missed!
         will_use_htdemucs = bool(vocal_separation and demucs_available)
+        resolved_sep_id = "htdemucs"
+        resolved_sep_name = "HTDemucs AI"
         if will_use_htdemucs:
+            resolved_sep_id, resolved_sep_name, _, _, _ = vocal_separator.resolve_separator_engine(
+                requested_sep_engine, for_extraction=True
+            )
             _mode_parts = ["htdemucs_vocals"]
+            if resolved_sep_id != "htdemucs":
+                _mode_parts.append(f"sep_{resolved_sep_id}")
         else:
             _mode_parts = ["center" if isolate_center else "full"]
         if dialogue_boost:
@@ -589,12 +597,13 @@ def process_movie(
                                         temp_wav,
                                         target_sr=16000,
                                         progress_range=(10, 14),
+                                        engine=requested_sep_engine,
                                     )
                                     if dem_ok:
                                         clip_ok = True
                                         clip_map = s_map
                                     else:
-                                        print("INFO: Express Mode — HTDemucs vocal extraction failed; falling back to mono clip extraction.", flush=True)
+                                        print(f"INFO: Express Mode — {resolved_sep_name} vocal extraction failed; falling back to mono clip extraction.", flush=True)
                             if not clip_ok and not engine_shared.is_cancelled():
                                 clip_ok, clip_map = _express_mode.extract_express_clips_wav(
                                     target_movie,
@@ -682,7 +691,7 @@ def process_movie(
                     boost_note = " + dialogue boost" if dialogue_boost else ""
                     fast_gate = bool(cfg.get("fast_htdemucs_gate", False))
                     print(
-                        f"Starting HTDemucs AI vocal extraction for audio track {audio_track_index}{boost_note} "
+                        f"Starting {resolved_sep_name} AI vocal extraction for audio track {audio_track_index}{boost_note} "
                         f"(streaming stereo mix -> clean vocals for Whisper)...",
                         flush=True,
                     )
@@ -697,6 +706,7 @@ def process_movie(
                         fast_speech_gate=fast_gate,
                         target_sr=16000,
                         progress_range=(6, 14),
+                        engine=requested_sep_engine,
                     )
                     success = used_vocal_sep
                 else:

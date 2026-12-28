@@ -8,6 +8,7 @@ runs a short local GPU/CPU benchmark to recommend optimal MovieMuter settings.
 """
 
 import ctypes
+import fnmatch
 import glob
 import importlib.util
 import json
@@ -28,13 +29,150 @@ import vocal_separator
 
 MODEL_CATALOG = [
     {
+        "id": "bandit_dnr",
+        "kind": "cinema_dnr",
+        "engine_id": "bandit_dnr",
+        "name": "Cinema DnR — Bandit-64",
+        "repo_id": "kwatcharasupat/bandit-ojsp2023-musical64",
+        "allow_patterns": ["model.safetensors", "config.json"],
+        "marker": "model.safetensors",
+        "est_size_mb": 142,
+        "benchmark": "64-band DnR (Speech/FX/Music) · 142 MB",
+        "recommended_for": "Best overall Movies & TV Shows",
+        "description": "3-stem cinematic separator trained on film mixes (Dialogue, Music, SFX)",
+        "pros": [
+            "Trained directly on film/TV mixes; protects explosions & gunfire",
+            "Separates spoken dialogue from sung background music",
+        ],
+        "cons": [
+            "Heavier than HTDemucs on full-movie extraction",
+        ],
+    },
+    {
+        "id": "dbs_tiger_dnr",
+        "kind": "cinema_dnr",
+        "engine_id": "dbs_tiger_dnr",
+        "name": "Cinema DnR — DBS-TIGER",
+        "repo_id": "JusperLee/DBS-TIGER-DnR",
+        "allow_patterns": ["model.safetensors", "config.json"],
+        "marker": "model.safetensors",
+        "est_size_mb": 4,
+        "benchmark": "15.90 dB Speech SI-SDR · 3.9 MB",
+        "recommended_for": "Fastest Cinema Filtering / Express Mode / CPU",
+        "description": "Ultra-light 1.0M-param Dynamic Band Splitting 3-stem cinema model",
+        "pros": [
+            "Tiny 3.9 MB download with 15.90 dB dialogue isolation on DnR v2",
+            "Fast on older GPUs, laptops, and CPUs",
+        ],
+        "cons": [
+            "Slightly lower music/SFX fidelity than Bandit-64 on dense scores",
+        ],
+    },
+    {
+        "id": "bs_roformer",
+        "kind": "music_vocal",
+        "engine_id": "bs_roformer",
+        "name": "BS-RoFormer Vocals (viperx)",
+        "repo_id": "AEmotionStudio/roformer-models",
+        "allow_patterns": [
+            "bs_roformer/vocals_viperx/model.safetensors",
+            "bs_roformer/vocals_viperx/config.yaml",
+        ],
+        "marker": "bs_roformer/vocals_viperx/model.safetensors",
+        "est_size_mb": 610,
+        "benchmark": "12.97 dB Vocal SDR · 610 MB",
+        "recommended_for": "Music/Song Muting, Musicals & Hardest Bleed",
+        "description": "Top-tier band-split RoPE transformer for pure vocal isolation",
+        "pros": [
+            "Highest raw vocal isolation (+3.8 dB SDR over HTDemucs)",
+            "Strips faint reverb echoes even over loud tracks",
+        ],
+        "cons": [
+            "610 MB download and heavier GPU compute",
+            "Treats sung lyrics the same as spoken dialogue",
+        ],
+    },
+    {
+        "id": "mel_band_roformer",
+        "kind": "music_vocal",
+        "engine_id": "mel_band_roformer",
+        "name": "Mel-Band RoFormer Vocals (viperx)",
+        "repo_id": "AEmotionStudio/roformer-models",
+        "allow_patterns": [
+            "mel_band_roformer/vocals_viperx/model.safetensors",
+            "mel_band_roformer/vocals_viperx/config.yaml",
+        ],
+        "marker": "mel_band_roformer/vocals_viperx/model.safetensors",
+        "est_size_mb": 961,
+        "benchmark": "11.43 dB Vocal SDR · 961 MB",
+        "recommended_for": "Smooth Backing Music & Soundtrack Preservation",
+        "description": "Perceptual mel-band transformer with smooth instrumental bed",
+        "pros": [
+            "Lowest-artifact music bed after removing vocals",
+            "Strong vocal separation on dense pop/rock/film scores",
+        ],
+        "cons": [
+            "Largest download (961 MB) and highest VRAM usage",
+            "Treats sung lyrics the same as spoken dialogue",
+        ],
+    },
+    {
+        "id": "htdemucs",
+        "kind": "htdemucs",
+        "engine_id": "htdemucs",
+        "name": "HTDemucs (4-Stem)",
+        "repo_id": "adefossez/HTDemucs",
+        "allow_patterns": ["955717e8.safetensors"],
+        "marker": "955717e8.safetensors",
+        "est_size_mb": 84,
+        "benchmark": "~9.0 dB Vocal SDR · 84 MB",
+        "recommended_for": "Fast All-Rounder & Default Built-In Engine",
+        "description": "4-stem model for fast surgical vocal-only muting",
+        "pros": [
+            "Compact 84 MB and ~73x real-time on RTX 3060",
+            "Reliable baseline for both music and movies",
+        ],
+        "cons": [
+            "Trained on music rather than film SFX (explosions can bleed slightly)",
+        ],
+    },
+    {
+        "id": "htdemucs_ft",
+        "kind": "htdemucs",
+        "engine_id": "htdemucs",
+        "name": "HTDemucs-ft (Vocals Specialist)",
+        "repo_id": "adefossez/HTDemucs-ft",
+        "allow_patterns": ["04573f0d.safetensors"],
+        "marker": "04573f0d.safetensors",
+        "est_size_mb": 84,
+        "benchmark": "Fine-tuned Vocals · 84 MB",
+        "recommended_for": "Step 1 HTDemucs Vocal Extraction",
+        "description": "Fine-tuned vocals specialist paired with HTDemucs in Step 1",
+        "pros": [
+            "Sharper vocal extraction for Whisper transcription",
+            "Auto-selected whenever HTDemucs is active in Step 1",
+        ],
+        "cons": [
+            "Used for vocal extraction only (paired with base 4-stem for muting)",
+        ],
+    },
+    {
         "id": "large-v3",
         "kind": "whisper",
         "name": "Whisper large-v3",
         "repo_id": "Systran/faster-whisper-large-v3",
         "marker": "model.bin",
         "est_size_mb": 3090,
-        "description": "Highest accuracy for noisy or whispered dialogue",
+        "benchmark": "Best accuracy · ~4–5 min / 2h RTX",
+        "recommended_for": "Maximum Accuracy & Sniper Stage 2 Verification",
+        "description": "Highest accuracy for noisy, accented, or whispered dialogue",
+        "pros": [
+            "Tightest profanity recall and word timestamps across all languages",
+            "Ideal Stage 2 refiner in Turbo + large-v3 Sniper Mode",
+        ],
+        "cons": [
+            "Largest Whisper download (~3.1 GB) and slowest full-movie pass",
+        ],
     },
     {
         "id": "large-v3-turbo",
@@ -43,7 +181,16 @@ MODEL_CATALOG = [
         "repo_id": "deepdml/faster-whisper-large-v3-turbo-ct2",
         "marker": "model.bin",
         "est_size_mb": 1620,
-        "description": "Fastest large model (~90s/movie on RTX)",
+        "benchmark": "High accuracy · ~90s / 2h RTX",
+        "recommended_for": "Best Everyday Default & Sniper Stage 1",
+        "description": "Fastest large multilingual Whisper model (~90s/movie on RTX)",
+        "pros": [
+            "~3x faster than large-v3 with near-identical recall",
+            "Multilingual; pairs directly with large-v3 in Sniper Mode",
+        ],
+        "cons": [
+            "Slightly looser on faint whispered profanity than full large-v3",
+        ],
     },
     {
         "id": "distil-large-v3",
@@ -52,7 +199,16 @@ MODEL_CATALOG = [
         "repo_id": "Systran/faster-distil-whisper-large-v3",
         "marker": "model.bin",
         "est_size_mb": 1510,
-        "description": "Fast English-tuned distilled large-v3",
+        "benchmark": "Fastest large EN · ~1.5 GB",
+        "recommended_for": "Fast English Movies on 4–6 GB GPUs",
+        "description": "Fast English-tuned distilled large-v3 model",
+        "pros": [
+            "Fewer hallucinations/repetitions over loud music and action scenes",
+            "Lighter on VRAM than full large-v3",
+        ],
+        "cons": [
+            "English only; word timestamps can be slightly looser than large-v3",
+        ],
     },
     {
         "id": "medium.en",
@@ -61,7 +217,15 @@ MODEL_CATALOG = [
         "repo_id": "Systran/faster-whisper-medium.en",
         "marker": "model.bin",
         "est_size_mb": 1530,
+        "benchmark": "Balanced EN · ~1.5 GB",
+        "recommended_for": "Legacy Mid-Tier GPUs (4–6 GB VRAM)",
         "description": "Strong English accuracy on 4–6 GB VRAM",
+        "pros": [
+            "Well-tested English accuracy on older hardware",
+        ],
+        "cons": [
+            "English only; distil-large-v3 is usually faster and cleaner",
+        ],
     },
     {
         "id": "small.en",
@@ -70,7 +234,15 @@ MODEL_CATALOG = [
         "repo_id": "Systran/faster-whisper-small.en",
         "marker": "model.bin",
         "est_size_mb": 485,
+        "benchmark": "Lightweight EN · 485 MB",
+        "recommended_for": "Low-VRAM Laptops & CPU Express Mode",
         "description": "Lightweight English model for low VRAM / CPU",
+        "pros": [
+            "Small 485 MB footprint with low RAM/VRAM usage",
+        ],
+        "cons": [
+            "English only; can miss mumbled or overlapping profanity",
+        ],
     },
     {
         "id": "base.en",
@@ -79,33 +251,37 @@ MODEL_CATALOG = [
         "repo_id": "Systran/faster-whisper-base.en",
         "marker": "model.bin",
         "est_size_mb": 145,
+        "benchmark": "Starter EN · 145 MB",
+        "recommended_for": "Quick Testing & CPU-Only PCs",
         "description": "Ultra-fast starter model (CPU friendly)",
-    },
-    {
-        "id": "htdemucs",
-        "kind": "htdemucs",
-        "name": "HTDemucs (4-Stem)",
-        "repo_id": "adefossez/HTDemucs",
-        "allow_patterns": ["955717e8.safetensors"],
-        "marker": "955717e8.safetensors",
-        "est_size_mb": 84,
-        "description": "4-stem model for surgical vocal-only muting",
-    },
-    {
-        "id": "htdemucs_ft",
-        "kind": "htdemucs",
-        "name": "HTDemucs-ft (Vocals Specialist)",
-        "repo_id": "adefossez/HTDemucs-ft",
-        "allow_patterns": ["04573f0d.safetensors"],
-        "marker": "04573f0d.safetensors",
-        "est_size_mb": 84,
-        "description": "Fine-tuned vocals specialist for Step 1 extraction",
+        "pros": [
+            "Tiny 145 MB download; fastest on CPU-only PCs",
+        ],
+        "cons": [
+            "English only; noticeably lower recall than large-v3-turbo",
+        ],
     },
 ]
 
 
 def _hf_repo_folder_name(repo_id):
     return "models--" + str(repo_id or "").strip().replace("/", "--")
+
+
+_SEP_KINDS = {"htdemucs", "cinema_dnr", "music_vocal"}
+_EXTRA_NAME_KEYWORDS = ("whisper", "demucs", "bandit", "tiger", "roformer", "dnr")
+
+
+def _get_catalog_repo_folders():
+    return {_hf_repo_folder_name(s["repo_id"]).lower() for s in MODEL_CATALOG}
+
+
+def _shared_repo_ids():
+    counts = {}
+    for s in MODEL_CATALOG:
+        rid = s["repo_id"].lower()
+        counts[rid] = counts.get(rid, 0) + 1
+    return {rid for rid, cnt in counts.items() if cnt > 1}
 
 
 def _load_cfg():
@@ -145,9 +321,9 @@ def _is_hf_xet_available():
 
 
 def get_preferred_cache_dir(kind="whisper"):
-    """Return the preferred HuggingFace hub cache directory for whisper or htdemucs."""
+    """Return the preferred HuggingFace hub cache directory for whisper or separation models."""
     cfg = _load_cfg()
-    cfg_key = "htdemucs_cache_dir" if kind == "htdemucs" else "model_cache_dir"
+    cfg_key = "htdemucs_cache_dir" if kind in _SEP_KINDS else "model_cache_dir"
     custom = (cfg.get(cfg_key) or "").strip()
     if custom:
         if os.path.basename(os.path.normpath(custom)).lower() == "hub":
@@ -206,10 +382,46 @@ def _snapshot_has_marker(repo_dir, marker):
     snaps = os.path.join(repo_dir, "snapshots")
     if not os.path.isdir(snaps):
         return False
+    marker_rel = os.path.join(*str(marker).replace("\\", "/").split("/"))
     for snap in glob.glob(os.path.join(snaps, "*")):
-        if os.path.isfile(os.path.join(snap, marker)):
+        if os.path.isfile(os.path.join(snap, marker_rel)):
             return True
     return False
+
+
+def _matched_pattern_files(repo_dir, allow_patterns):
+    """Return all files under snapshots/* matching any glob pattern in allow_patterns."""
+    snaps = os.path.join(repo_dir, "snapshots")
+    if not os.path.isdir(snaps) or not allow_patterns:
+        return []
+    matched = []
+    for snap in glob.glob(os.path.join(snaps, "*")):
+        if not os.path.isdir(snap):
+            continue
+        for root, _, files in os.walk(snap):
+            for fn in files:
+                fp = os.path.join(root, fn)
+                rel = os.path.relpath(fp, snap).replace("\\", "/")
+                if any(fnmatch.fnmatch(rel, pat) for pat in allow_patterns):
+                    matched.append(fp)
+    return matched
+
+
+def _files_size_bytes(file_paths):
+    """Sum unique real file sizes across paths (dereferences HF Hub blob symlinks)."""
+    seen = set()
+    total = 0
+    for fp in file_paths:
+        try:
+            rp = os.path.realpath(fp)
+            key = os.path.normcase(rp)
+            if key in seen or not os.path.isfile(rp):
+                continue
+            seen.add(key)
+            total += os.path.getsize(rp)
+        except OSError:
+            pass
+    return total
 
 
 def _repo_has_any_valid_model_file(repo_dir):
@@ -221,12 +433,15 @@ def _repo_has_any_valid_model_file(repo_dir):
             return True
         if glob.glob(os.path.join(snap, "*.safetensors")):
             return True
+        if glob.glob(os.path.join(snap, "**", "*.safetensors"), recursive=True):
+            return True
     return False
 
 
 def list_model_catalog():
     """Scan all allowed HF cache roots and return curated + extra cached models."""
     roots = get_allowed_cache_roots()
+    shared_repos = _shared_repo_ids()
     claimed_paths = set()
     models_out = []
     total_cached_mb = 0.0
@@ -238,6 +453,7 @@ def list_model_catalog():
                 if alias_pref not in prefixes:
                     prefixes.append(alias_pref)
 
+        is_shared = spec["repo_id"].lower() in shared_repos and bool(spec.get("allow_patterns"))
         found_path = ""
         found_bytes = 0
         for root in roots:
@@ -250,7 +466,10 @@ def list_model_catalog():
                     claimed_paths.add(os.path.normcase(real_cand))
                     if not found_path:
                         found_path = cand
-                        found_bytes = _dir_size_bytes(cand)
+                        if is_shared:
+                            found_bytes = _files_size_bytes(_matched_pattern_files(cand, spec["allow_patterns"]))
+                        else:
+                            found_bytes = _dir_size_bytes(cand)
                     break
             if found_path:
                 break
@@ -262,16 +481,21 @@ def list_model_catalog():
         models_out.append({
             "id": spec["id"],
             "kind": spec["kind"],
+            "engine_id": spec.get("engine_id"),
             "name": spec["name"],
             "repo_id": spec["repo_id"],
             "description": spec["description"],
+            "benchmark": spec.get("benchmark", ""),
+            "recommended_for": spec.get("recommended_for", ""),
+            "pros": list(spec.get("pros") or []),
+            "cons": list(spec.get("cons") or []),
             "est_size_mb": spec["est_size_mb"],
             "installed": bool(found_path),
             "size_mb": size_mb,
             "path": found_path,
         })
 
-    # Discover unlisted cached Whisper / HTDemucs repos so users can clean them up too
+    # Discover unlisted cached Whisper / separator repos so users can clean them up too
     extra_models = []
     seen_extra = set()
     for root in roots:
@@ -283,7 +507,7 @@ def list_model_catalog():
             low = entry.lower()
             if not low.startswith("models--"):
                 continue
-            if "whisper" not in low and "demucs" not in low:
+            if not any(kw in low for kw in _EXTRA_NAME_KEYWORDS):
                 continue
             cand = os.path.join(root, entry)
             if not os.path.isdir(cand):
@@ -298,9 +522,10 @@ def list_model_catalog():
             size_mb = round(_dir_size_bytes(cand) / (1024 * 1024), 1)
             total_cached_mb += size_mb
             repo_disp = entry.replace("models--", "", 1).replace("--", "/")
+            extra_kind = "htdemucs" if any(k in low for k in ("demucs", "bandit", "tiger", "roformer", "dnr")) else "whisper"
             extra_models.append({
                 "id": repo_disp,
-                "kind": "htdemucs" if "demucs" in low else "whisper",
+                "kind": extra_kind,
                 "name": repo_disp,
                 "repo_id": repo_disp,
                 "description": "Cached model outside default catalog",
@@ -344,15 +569,70 @@ def _validate_cache_delete_target(target_path, allowed_roots):
         raise ValueError("Refusing to delete path outside HuggingFace model cache.")
 
     base = os.path.basename(real_target).lower()
-    if not base.startswith("models--") or ("whisper" not in base and "demucs" not in base):
+    if not base.startswith("models--"):
+        raise ValueError("Refusing to delete non-model directory inside cache.")
+    if base not in _get_catalog_repo_folders() and not any(kw in base for kw in _EXTRA_NAME_KEYWORDS):
         raise ValueError("Refusing to delete non-model directory inside cache.")
     return real_target
 
 
+def _delete_shared_repo_model(real_repo_dir, spec):
+    """Remove only this model's snapshot files and unreferenced blobs inside a shared HF repo."""
+    matched = _matched_pattern_files(real_repo_dir, spec.get("allow_patterns") or [])
+    candidate_blobs = set()
+    freed = 0
+    for fp in matched:
+        try:
+            rp = os.path.realpath(fp)
+            if os.path.isfile(rp):
+                candidate_blobs.add(os.path.normcase(rp))
+            os.chmod(fp, stat.S_IWRITE)
+        except OSError:
+            pass
+        try:
+            os.remove(fp)
+        except OSError:
+            pass
+        # Clean up empty parent dirs below snapshots/<rev>/
+        parent = os.path.dirname(fp)
+        snaps_dir = os.path.join(real_repo_dir, "snapshots")
+        while parent and os.path.normcase(os.path.realpath(parent)) != os.path.normcase(os.path.realpath(snaps_dir)):
+            try:
+                if os.path.isdir(parent) and not os.listdir(parent):
+                    os.rmdir(parent)
+                    parent = os.path.dirname(parent)
+                else:
+                    break
+            except OSError:
+                break
+
+    # Compute realpaths still referenced by remaining snapshot entries
+    still_referenced = set()
+    snaps_root = os.path.join(real_repo_dir, "snapshots")
+    if os.path.isdir(snaps_root):
+        for root, _, files in os.walk(snaps_root):
+            for fn in files:
+                still_referenced.add(os.path.normcase(os.path.realpath(os.path.join(root, fn))))
+
+    for blob_norm in candidate_blobs:
+        if blob_norm in still_referenced:
+            continue
+        if os.path.isfile(blob_norm):
+            try:
+                freed += os.path.getsize(blob_norm)
+                os.chmod(blob_norm, stat.S_IWRITE)
+                os.remove(blob_norm)
+            except OSError:
+                pass
+    return freed
+
+
 def delete_cached_model(model_id=None, path=None):
-    """Safely delete a cached Whisper/HTDemucs repo directory inside allowed cache roots."""
+    """Safely delete a cached Whisper or separator repo directory (partial delete for shared repos)."""
     roots = get_allowed_cache_roots()
     targets = []
+    spec = get_model_spec(model_id) if model_id else None
+    shared_repos = _shared_repo_ids()
 
     if path:
         targets.append(path)
@@ -370,35 +650,55 @@ def delete_cached_model(model_id=None, path=None):
 
     deleted = []
     freed_bytes = 0
-    cleared_demucs = False
+    cleared_sep = False
 
     for raw_t in targets:
         real_t = _validate_cache_delete_target(raw_t, roots)
-        freed_bytes += _dir_size_bytes(real_t)
-        # Clear ReadOnly flags recursively for Windows compatibility
-        for r, dirs, files in os.walk(real_t, topdown=False):
-            for fn in files:
-                fp = os.path.join(r, fn)
-                try:
-                    os.chmod(fp, stat.S_IWRITE)
-                except OSError:
-                    pass
-            for dn in dirs:
-                dp = os.path.join(r, dn)
-                try:
-                    os.chmod(dp, stat.S_IWRITE)
-                except OSError:
-                    pass
-        try:
-            os.chmod(real_t, stat.S_IWRITE)
-        except OSError:
-            pass
-        shutil.rmtree(real_t, onexc=_force_remove_readonly)
-        deleted.append(real_t)
-        if "demucs" in os.path.basename(real_t).lower():
-            cleared_demucs = True
+        base_low = os.path.basename(real_t).lower()
+        is_shared_target = (
+            spec is not None
+            and spec["repo_id"].lower() in shared_repos
+            and _hf_repo_folder_name(spec["repo_id"]).lower() == base_low
+            and bool(spec.get("allow_patterns"))
+        )
+        other_installed_in_repo = False
+        if is_shared_target:
+            for other in MODEL_CATALOG:
+                if other["id"] == spec["id"] or other["repo_id"].lower() != spec["repo_id"].lower():
+                    continue
+                if _snapshot_has_marker(real_t, other["marker"]):
+                    other_installed_in_repo = True
+                    break
 
-    if cleared_demucs:
+        if is_shared_target and other_installed_in_repo:
+            freed_bytes += _delete_shared_repo_model(real_t, spec)
+            deleted.append(f"{real_t}::{spec['id']}")
+        else:
+            freed_bytes += _dir_size_bytes(real_t)
+            for r, dirs, files in os.walk(real_t, topdown=False):
+                for fn in files:
+                    fp = os.path.join(r, fn)
+                    try:
+                        os.chmod(fp, stat.S_IWRITE)
+                    except OSError:
+                        pass
+                for dn in dirs:
+                    dp = os.path.join(r, dn)
+                    try:
+                        os.chmod(dp, stat.S_IWRITE)
+                    except OSError:
+                        pass
+            try:
+                os.chmod(real_t, stat.S_IWRITE)
+            except OSError:
+                pass
+            shutil.rmtree(real_t, onexc=_force_remove_readonly)
+            deleted.append(real_t)
+
+        if any(k in base_low for k in ("demucs", "bandit", "tiger", "roformer", "dnr")) or (spec and spec["kind"] in _SEP_KINDS):
+            cleared_sep = True
+
+    if cleared_sep:
         vocal_separator.clear_status_cache()
 
     return {"deleted": deleted, "freed_mb": round(freed_bytes / (1024 * 1024), 1)}
@@ -533,14 +833,18 @@ def download_model_worker(model_id, cache_dir=None):
         stop_poller.set()
         poller.join(timeout=1.5)
 
-    marker_path = os.path.join(snap_path, spec["marker"])
+    marker_rel = os.path.join(*str(spec["marker"]).replace("\\", "/").split("/"))
+    marker_path = os.path.join(snap_path, marker_rel)
     if not os.path.isfile(marker_path):
         print(f"ERROR: Download finished but expected file '{spec['marker']}' was missing.", flush=True)
         return 1
 
-    final_bytes = _dir_size_bytes(repo_dir) if os.path.isdir(repo_dir) else est_bytes
+    if spec["repo_id"].lower() in _shared_repo_ids() and spec.get("allow_patterns"):
+        final_bytes = _files_size_bytes(_matched_pattern_files(repo_dir, spec["allow_patterns"])) or est_bytes
+    else:
+        final_bytes = _dir_size_bytes(repo_dir) if os.path.isdir(repo_dir) else est_bytes
     _emit_progress(force=True, done_override=final_bytes, total_override=final_bytes, pct_override=100)
-    if spec["kind"] == "htdemucs":
+    if spec["kind"] in _SEP_KINDS:
         vocal_separator.clear_status_cache()
     print(f"Success! Downloaded {spec['name']} ({round(final_bytes / (1024 * 1024), 1)} MB).", flush=True)
     return 0
