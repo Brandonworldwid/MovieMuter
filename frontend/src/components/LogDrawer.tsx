@@ -55,7 +55,9 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
   }, [filteredLogs.length, open])
 
   const copyLogs = () => {
-    navigator.clipboard?.writeText(filteredLogs.join('\n')).catch(() => {})
+    navigator.clipboard
+      ?.writeText(filteredLogs.join('\n'))
+      .catch((err) => console.warn('Failed to copy logs:', err))
   }
 
   return (

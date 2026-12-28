@@ -195,8 +195,14 @@ export default function App() {
             evt.job_type === 'dubbing_install' ||
             evt.job_type === 'model_download'
           ) {
-            api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})
-            api.get<HealthInfo>('/api/health').then(setHealth).catch(() => {})
+            api
+              .get<RuntimeStatus>('/api/runtime/status?refresh=true')
+              .then(setRuntime)
+              .catch((err) => console.warn('Failed to refresh runtime status:', err))
+            api
+              .get<HealthInfo>('/api/health')
+              .then(setHealth)
+              .catch((err) => console.warn('Failed to refresh health status:', err))
           }
           if (evt.ok && evt.job_type === 'analyze' && evt.current_movie) {
             api
@@ -204,7 +210,7 @@ export default function App() {
               .then((info) => {
                 setMedia((cur) => (cur && cur.path === info.path ? info : cur))
               })
-              .catch(() => {})
+              .catch((err) => console.warn('Failed to re-probe analyzed movie:', err))
           }
           toast(evt.message || (evt.ok ? 'Job complete!' : 'Job stopped.'), evt.ok ? 'success' : 'error')
         } else if (evt.type === 'prompt_redo') {
@@ -565,7 +571,12 @@ export default function App() {
               onDeletePreset={deletePreset}
               onInstallCuda={() => api.post('/api/runtime/cuda/install').catch((e) => toast(e.message, 'error'))}
               onInstallDemucs={() => api.post('/api/runtime/htdemucs/install').catch((e) => toast(e.message, 'error'))}
-              onRefreshRuntime={() => api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})}
+              onRefreshRuntime={() =>
+                api
+                  .get<RuntimeStatus>('/api/runtime/status?refresh=true')
+                  .then(setRuntime)
+                  .catch((err) => console.warn('Failed to refresh runtime status:', err))
+              }
               onCancel={cancelJob}
               onCheckUpdates={checkUpdates}
               onToast={toast}

@@ -84,12 +84,12 @@ export function SubtitlesPage({ job, onCancel, onToast }: SubtitlesPageProps) {
           }
         }
       })
-      .catch(() => {})
+      .catch((err) => console.warn('Failed to load subtitle presets:', err))
 
     api
       .get<{ presets: { label: string; scale: number }[] }>('/api/subtitles/fps-presets')
       .then((r) => setFpsPresets(r.presets || []))
-      .catch(() => {})
+      .catch((err) => console.warn('Failed to load FPS presets:', err))
   }, [])
 
   const applyPreset = (name: string) => {
