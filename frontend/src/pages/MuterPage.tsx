@@ -743,6 +743,61 @@ export function MuterPage({
                   {activeSepLabel} is not downloaded yet — runs will fall back to HTDemucs until you download it in Settings → AI & Runtimes.
                 </p>
               )}
+
+              <div className="flex items-center justify-between gap-3 flex-wrap rounded-xl bg-[var(--bg-elevated)]/55 border border-[var(--border-subtle)] px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AudioWaveform className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[var(--text-primary)]">
+                      Surgical Phoneme Dip (20 ms CTC)
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Snaps mute edges to exact spoken phonemes
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {Boolean(settings?.surgical_phoneme_dip) && (
+                    <select
+                      aria-label="Phoneme dip style"
+                      value={settings?.phoneme_dip_style || 'phoneme_core'}
+                      disabled={job.busy}
+                      onChange={(e) => onUpdateSetting({ phoneme_dip_style: e.target.value })}
+                      className="h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    >
+                      <option value="phoneme_core">Phoneme Dip</option>
+                      <option value="tight_word">Word Snap</option>
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Toggle Surgical Phoneme Dip"
+                    aria-checked={Boolean(settings?.surgical_phoneme_dip)}
+                    disabled={job.busy}
+                    onClick={() =>
+                      onUpdateSetting({
+                        surgical_phoneme_dip: !Boolean(settings?.surgical_phoneme_dip),
+                      })
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40 cursor-pointer ${
+                      settings?.surgical_phoneme_dip ? 'bg-[var(--accent)]' : 'bg-[#2e3444]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                        settings?.surgical_phoneme_dip ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {Boolean(settings?.surgical_phoneme_dip) && !health?.phoneme_aligner?.available && (
+                <p className="text-xs text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded-xl px-4 py-2.5 leading-relaxed">
+                  MMS-300M Forced Aligner is not installed yet — runs will use standard Whisper timing until you download it in Settings → AI & Runtimes.
+                </p>
+              )}
             </div>
           </div>
 
