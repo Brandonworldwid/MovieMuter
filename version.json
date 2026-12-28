@@ -1,15 +1,16 @@
 {
-    "version": "4.2.0",
+    "version": "4.3.0",
     "release_date": "2026-12-28",
-    "notes": "Feature release adding Multi-Engine Cinema DnR & RoFormer AI vocal separation, Surgical Phoneme Dip (20 ms MMS-300M CTC forced alignment), and direct Play/Stop censor effect & custom .WAV audition previews.",
+    "notes": "Feature release adding Local AI Voice-Clone Dubbing Studio (23 languages, offline NLLB-200 + Chatterbox zero-shot cloning), dynamic active-model separator fallback, and full v4.3 engineering & WCAG 2.2 AA polish.",
     "improvements": [
-        "Added Multi-Engine Cinema DnR (Bandit-64 & DBS-TIGER 3-stem film/TV Dialogue/Music/SFX) and RoFormer (BS-RoFormer & Mel-Band RoFormer) vocal separation engines alongside HTDemucs with Pros/Cons and 'Best for...' model cards",
-        "Added Surgical Phoneme Dip powered by Meta's MMS-300M CTC Forced Aligner (pure .safetensors, 20 ms precision) with Phoneme Dip (vowel-core/root dip + strict full-word protection for sacred & 3-letter words) and Exact Word Snap modes",
-        "Added direct Play/Stop audition buttons for all built-in censor effects (Silence, Reverse, 350 Hz Muffle, 1 kHz Bleep, Soft Chime) and custom .WAV audio clips in Settings and MuterPage",
-        "Added MMS-300M Forced Aligner and Cinema DnR/RoFormer checkpoints to the Model & Cache Manager with live hf_xet MB/s download progress and shared-repo cleanup"
+        "Added Local AI Voice-Clone Dubbing Studio (DubbingPage, dubbing_engine.py, dubbing_worker.py) with isolated dubbing_venv running Chatterbox Multilingual TTS for 30s previews and full-movie lossless (-c:v copy) remuxing",
+        "Added offline any-to-any NLLB-200 (nllb-200-distilled-600M-ct2-int8) translator covering all 23 Chatterbox languages, integrated into the Model & Cache Manager",
+        "Added dynamic active-model-first vocal separator fallback that prefers your active cached model instead of hardcoding HTDemucs, displaying the resolved fallback dynamically across backend and UI",
+        "Completed WCAG 2.2 AA accessibility and JS/TS polish (semantic sibling buttons, explicit type='button', aria-labels, and 60s AbortSignal.timeout on API fetches) alongside modular SettingsPage decomposition, backend/routes_tools.py extraction, and zero circular imports"
     ],
     "bug_fixes": [
-        "Fixed soft_chime and custom_wav censor modes silently falling back to silence when selected directly instead of routing through the bleep synthesis/custom-WAV pipeline"
+        "Eliminated circular import cycle between express_mode, step3_mute, and phoneme_aligner via leaf module audio_clip_extractor.py",
+        "Fixed nested interactive button semantics in Settings mute-mode cards and Verify Studio hit list items"
     ],
     "known_issues": []
 }
