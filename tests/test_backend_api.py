@@ -308,6 +308,39 @@ def main():
                 str(r_probe_sn.text),
             )
 
+            # 14. Censor mode normalization & /api/audio/censor-preview
+            import step3_mute
+            check(
+                "normalize_mute_mode_and_bleep_aliases",
+                step3_mute.normalize_mute_mode_and_bleep("soft_chime") == ("bleep", "soft_chime")
+                and step3_mute.normalize_mute_mode_and_bleep("custom_wav") == ("bleep", "custom_wav")
+                and step3_mute.normalize_mute_mode_and_bleep("silence", "soft_chime", use_bleep=True) == ("bleep", "soft_chime"),
+            )
+            for eff in ("bleep", "soft_chime", "muffle", "reverse", "silence"):
+                r_prev = client.get(f"/api/audio/censor-preview?effect={eff}", headers=headers)
+                check(
+                    f"censor_preview_{eff}_wav",
+                    r_prev.status_code == 200 and r_prev.headers.get("content-type", "").startswith("audio/wav") and r_prev.content[:4] == b"RIFF",
+                    f"status={r_prev.status_code}, ct={r_prev.headers.get('content-type')}",
+                )
+            custom_wav = os.path.join(work, "custom_bleep.wav")
+            import wave, struct
+            with wave.open(custom_wav, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(struct.pack("<1600h", *([1000] * 1600)))
+            r_cwav = client.get("/api/audio/censor-preview", params={"effect": "custom_wav", "custom_wav": custom_wav}, headers=headers)
+            check(
+                "censor_preview_custom_wav_ok",
+                r_cwav.status_code == 200 and r_cwav.content[:4] == b"RIFF",
+                f"status={r_cwav.status_code}",
+            )
+            r_cmiss = client.get("/api/audio/censor-preview", params={"effect": "custom_wav", "custom_wav": os.path.join(work, "nonexistent.wav")}, headers=headers)
+            check("censor_preview_missing_custom_wav_404", r_cmiss.status_code == 404, f"status={r_cmiss.status_code}")
+            r_cbad = client.get("/api/audio/censor-preview", params={"effect": "custom_wav", "custom_wav": os.path.join(work, "bad.txt")}, headers=headers)
+            check("censor_preview_bad_ext_400", r_cbad.status_code == 400, f"status={r_cbad.status_code}")
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)

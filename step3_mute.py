@@ -1101,6 +1101,19 @@ def hunt_target_words(
     return mute_regions
 
 
+def normalize_mute_mode_and_bleep(mute_mode, bleep_style="1000hz", use_bleep=False):
+    """Map UI censor mode aliases ('soft_chime', 'custom_wav') onto FFmpeg/worker modes."""
+    m = (mute_mode or "silence").strip().lower()
+    bs = (bleep_style or "1000hz").strip().lower()
+    if m == "soft_chime":
+        return "bleep", "soft_chime"
+    if m == "custom_wav":
+        return "bleep", "custom_wav"
+    if use_bleep and m == "silence":
+        return "bleep", bs
+    return m, bs
+
+
 def apply_censor(
     original_mp4,
     json_path,
@@ -1278,8 +1291,9 @@ def apply_censor(
         )
         return res.returncode == 0
 
-    if use_bleep and mute_mode == "silence":
-        mute_mode = "bleep"
+    mute_mode, bleep_style = normalize_mute_mode_and_bleep(
+        mute_mode, bleep_style, use_bleep=use_bleep
+    )
 
     # Optional 1-click synced subtitle censoring (prepared once and shared by AI & FFmpeg paths)
     censored_srt_path = None
