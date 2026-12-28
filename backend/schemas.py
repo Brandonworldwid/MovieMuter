@@ -303,3 +303,42 @@ class SceneGuardApplyRequest(BaseModel):
     output_dir: Optional[str] = None
     export_edl: bool = True
     shift_subtitles: bool = True
+
+
+class TrailerAnalyzeRequest(BaseModel):
+    video_path: str
+    style: str = "epic_action"
+    target_duration: int = Field(default=60, ge=15, le=180)
+    spoiler_safe: bool = True
+    title_text: str = ""
+    tagline_text: str = "COMING SOON"
+    include_title_cards: bool = True
+    sfx_enabled: bool = True
+
+
+class TrailerClipItem(BaseModel):
+    id: str
+    kind: str = "clip"
+    act: int = Field(default=1, ge=1, le=3)
+    act_label: str = ""
+    start: float = Field(default=0.0, ge=0.0)
+    end: float = Field(default=0.0, ge=0.0)
+    duration: float = Field(default=3.0, ge=0.4, le=60.0)
+    score: float = Field(default=0.0, ge=0.0, le=1.0)
+    reason: str = ""
+    quote: str = ""
+    thumb_file: str = ""
+    title_text: str = ""
+    subtitle_text: str = ""
+    sfx: str = "none"
+
+
+class TrailerRenderRequest(BaseModel):
+    video_path: str
+    clips: List[TrailerClipItem] = Field(default_factory=list)
+    output_dir: Optional[str] = None
+    output_format: str = "mp4"
+    sfx_enabled: bool = True
+    music_path: Optional[str] = None
+    music_volume: float = Field(default=0.35, ge=0.0, le=1.0)
+    title_text: str = ""

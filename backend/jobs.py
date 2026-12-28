@@ -26,6 +26,8 @@ import main_muter
 import scene_guard_engine
 import subtitle_censor
 import subtitle_generator
+import trailer_engine
+import trailer_render
 import update_checker
 import vocal_separator
 import watch_folder
@@ -244,6 +246,7 @@ class JobManager:
         self.benchmark_result: Optional[Dict[str, Any]] = None
         self.dubbing_preview_wav: str = ""
         self.scene_guard_result: Optional[Dict[str, Any]] = None
+        self.trailer_result: Optional[Dict[str, Any]] = None
 
         # ETA tracking state
         self._duration_sec: float = 0.0
@@ -278,6 +281,7 @@ class JobManager:
                 "benchmark_result": dict(self.benchmark_result) if isinstance(self.benchmark_result, dict) else None,
                 "dubbing_preview_wav": self.dubbing_preview_wav,
                 "scene_guard_result": dict(self.scene_guard_result) if isinstance(self.scene_guard_result, dict) else None,
+                "trailer_result": dict(self.trailer_result) if isinstance(self.trailer_result, dict) else None,
                 "logs": list(self.logs),
                 "watch_pending": len(self._watch_pending),
             }
@@ -1071,6 +1075,80 @@ class JobManager:
                     msg = f"Scene Guard output ready ({res.get('encoder', 'copy')})."
                 else:
                     msg = "Cancelled." if self._cancel_event.is_set() else str((res or {}).get("error") or "Apply failed.")
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg, extra)
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
+    def start_trailer_analyze(self, req: Dict[str, Any]) -> bool:
+        video = str(req.get("video_path") or "")
+        if not self._begin_job("trailer_analyze", video, "Analyzing video for Trailer Studio..."):
+            return False
+        with self._lock:
+            self.trailer_result = None
+
+        def _work() -> None:
+            ok = False
+            msg = "Cancelled."
+            extra: Dict[str, Any] = {}
+            try:
+                res = self._run_with_stdout_capture(lambda: trailer_engine.analyze_movie_for_trailer(req))
+                if isinstance(res, dict) and res.get("ok"):
+                    ok = True
+                    n = len(res.get("clips") or [])
+                    with self._lock:
+                        self.trailer_result = res
+                    extra["trailer_result"] = res
+                    msg = f"Storyboard ready: {n} clip(s) planned."
+                else:
+                    msg = "Cancelled." if self._cancel_event.is_set() else str((res or {}).get("error") or "Analysis failed.")
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg, extra)
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
+    def start_trailer_render(self, req: Dict[str, Any]) -> bool:
+        video = str(req.get("video_path") or "")
+        if not self._begin_job("trailer_render", video, "Rendering movie trailer..."):
+            return False
+
+        def _work() -> None:
+            ok = False
+            msg = "Cancelled."
+            extra: Dict[str, Any] = {}
+            try:
+                res = self._run_with_stdout_capture(
+                    lambda: trailer_render.render_trailer(
+                        video,
+                        list(req.get("clips") or []),
+                        output_dir=req.get("output_dir") or None,
+                        output_format=str(req.get("output_format") or "mp4"),
+                        sfx_enabled=bool(req.get("sfx_enabled", True)),
+                        music_path=req.get("music_path") or None,
+                        music_volume=float(req.get("music_volume", 0.35)),
+                        title_text=str(req.get("title_text") or ""),
+                    )
+                )
+                if isinstance(res, dict) and res.get("ok"):
+                    ok = True
+                    out_f = str(res.get("output_file") or "")
+                    with self._lock:
+                        self.output_file = out_f
+                    extra["output_file"] = out_f
+                    extra["trailer_render"] = res
+                    msg = f"Trailer ready ({res.get('duration', 0)}s, {res.get('encoder', 'h264')})."
+                else:
+                    msg = "Cancelled." if self._cancel_event.is_set() else str((res or {}).get("error") or "Render failed.")
             except Exception as exc:
                 msg = str(exc)
                 self._emit_log(f"ERROR: {exc}")
