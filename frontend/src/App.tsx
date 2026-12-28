@@ -5,6 +5,7 @@ import {
   FolderEdit,
   Languages,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Wifi,
   WifiOff,
@@ -25,11 +26,12 @@ import type {
 import { DubbingPage } from './pages/DubbingPage'
 import { MuterPage } from './pages/MuterPage'
 import { RenamerPage } from './pages/RenamerPage'
+import { SceneGuardPage } from './pages/SceneGuardPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { SubtitlesPage } from './pages/SubtitlesPage'
 import { VerifyStudioPage } from './pages/VerifyStudioPage'
 
-type NavPage = 'muter' | 'verify' | 'subtitles' | 'dubbing' | 'renamer' | 'settings'
+type NavPage = 'muter' | 'verify' | 'sceneguard' | 'subtitles' | 'dubbing' | 'renamer' | 'settings'
 
 interface ToastItem {
   id: number
@@ -55,6 +57,7 @@ const EMPTY_JOB: JobState = {
   model_download: null,
   benchmark_result: null,
   dubbing_preview_wav: '',
+  scene_guard_result: null,
   logs: [],
   watch_pending: 0,
 }
@@ -184,6 +187,7 @@ export default function App() {
             model_download: null,
             output_file: evt.output_file || prev.output_file,
             dubbing_preview_wav: evt.dubbing_preview_wav ?? prev.dubbing_preview_wav,
+            scene_guard_result: evt.scene_guard_result ?? prev.scene_guard_result,
             word_counts: evt.word_counts || prev.word_counts,
             detected_mutes: evt.detected_mutes || prev.detected_mutes,
             benchmark_result: evt.benchmark_result || prev.benchmark_result,
@@ -378,6 +382,7 @@ export default function App() {
   const navItems: { id: NavPage; label: string; icon: any }[] = [
     { id: 'muter', label: 'Muter', icon: ShieldCheck },
     { id: 'verify', label: 'Verify Studio', icon: AudioWaveform },
+    { id: 'sceneguard', label: 'Scene Guard', icon: ShieldAlert },
     { id: 'subtitles', label: 'Subtitles', icon: Captions },
     { id: 'dubbing', label: 'Dubbing', icon: Languages },
     { id: 'renamer', label: 'Smart Renamer', icon: FolderEdit },
@@ -405,7 +410,11 @@ export default function App() {
         <nav className="p-3 space-y-1 flex-1">
           {navItems.map(({ id, label, icon: Icon }) => {
             const active = page === id
-            const showBusyDot = id === 'muter' && job.busy && (job.job_type === 'analyze' || job.job_type === 'mute')
+            const showBusyDot =
+              (id === 'muter' && job.busy && (job.job_type === 'analyze' || job.job_type === 'mute')) ||
+              (id === 'sceneguard' &&
+                job.busy &&
+                (job.job_type === 'scene_guard_scan' || job.job_type === 'scene_guard_apply'))
             const showRedoBadge = id === 'verify' && job.prompt_redo > 0
             return (
               <button
@@ -543,6 +552,19 @@ export default function App() {
               audioTrackIndex={selectedTrack}
               outputAudioTrackIndex={settings?.keep_other_audio_tracks === false ? 0 : selectedTrack}
               onReapplyMutes={reapplyMutes}
+              onToast={toast}
+            />
+          )}
+
+          {page === 'sceneguard' && (
+            <SceneGuardPage
+              currentMovie={media?.path || job.current_movie}
+              latestOutputFile={job.output_file}
+              health={health}
+              runtime={runtime}
+              job={job}
+              onCancel={cancelJob}
+              onOpenSettings={() => setPage('settings')}
               onToast={toast}
             />
           )}
