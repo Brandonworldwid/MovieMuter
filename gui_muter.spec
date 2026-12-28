@@ -81,6 +81,7 @@ a = Analysis(
         'backend.api',
         'backend.jobs',
         'backend.native_bridge',
+        'backend.routes_tools',
         'backend.schemas',
         'fastapi',
         'starlette',
