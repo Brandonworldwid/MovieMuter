@@ -503,6 +503,7 @@ export function SettingsPage({
                     )}
                   </button>
                   <button
+                    type="button"
                     onClick={async () => {
                       const f = await nativePickFiles(
                         'Select Custom .WAV',
@@ -511,10 +512,89 @@ export function SettingsPage({
                       )
                       if (f[0]) setField('custom_bleep_wav', f[0])
                     }}
-                    className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer"
                   >
                     Browse
                   </button>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Surgical Phoneme Dip (CTC Alignment)
+                  </span>
+                  {runtime?.phoneme_aligner?.available ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--success)]/15 text-[var(--success)]">
+                      Ready · {runtime.phoneme_aligner.has_cuda ? 'CUDA' : 'CPU'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setTab('ai')}
+                      className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--warning)]/15 text-[var(--warning)] hover:bg-[var(--warning)]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+                    >
+                      {runtime?.phoneme_aligner?.runtime_ready
+                        ? 'Download MMS-300M in AI & Runtimes'
+                        : 'Install AI Runtime in AI & Runtimes'}
+                    </button>
+                  )}
+                </div>
+
+                <Toggle
+                  checked={Boolean(draft.surgical_phoneme_dip)}
+                  onChange={(v) => setField('surgical_phoneme_dip', v)}
+                  label="Enable 20 ms CTC phoneme snapping"
+                  description="Snaps Whisper and subtitle mute windows to exact spoken millisecond boundaries using MMS-300M"
+                />
+
+                <div
+                  role="radiogroup"
+                  aria-label="Phoneme dip style"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                >
+                  {(
+                    [
+                      [
+                        'phoneme_core',
+                        'Phoneme Dip (Smoothest)',
+                        'Dips only the profane vowel core (f[uck], mother[fuck]er); full-word snaps sacred & 3-letter words.',
+                      ],
+                      [
+                        'tight_word',
+                        'Exact Word Snap (Strictest)',
+                        'Silences 100% of the spoken word at exact 20 ms boundaries (+25 ms / +35 ms) with neighbor protection.',
+                      ],
+                    ] as const
+                  ).map(([val, label, hint]) => {
+                    const active = (draft.phoneme_dip_style || 'phoneme_core') === val
+                    const other = val === 'phoneme_core' ? 'tight_word' : 'phoneme_core'
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setField('phoneme_dip_style', val)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                            e.preventDefault()
+                            setField('phoneme_dip_style', other)
+                          }
+                        }}
+                        className={`rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/12'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <div className="text-[12.5px] font-semibold">{label}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                          {hint}
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </div>
@@ -1095,7 +1175,7 @@ export function SettingsPage({
                   </p>
                 ) : (
                   <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
-                    {(['cinema_dnr', 'music_vocal', 'whisper', 'extra'] as const).map((group) => {
+                    {(['cinema_dnr', 'music_vocal', 'aligner', 'whisper', 'extra'] as const).map((group) => {
                       const items: ModelCatalogItem[] =
                         group === 'extra'
                           ? catalog.extra_models
@@ -1108,9 +1188,11 @@ export function SettingsPage({
                           ? 'Cinema DnR Models (Film & TV — Dialogue / Music / SFX)'
                           : group === 'music_vocal'
                             ? 'Music & Vocal Models'
-                            : group === 'whisper'
-                              ? 'Whisper Speech Models'
-                              : 'Other Cached Models'
+                            : group === 'aligner'
+                              ? 'Phoneme Alignment Models (CTC Forced Alignment)'
+                              : group === 'whisper'
+                                ? 'Whisper Speech Models'
+                                : 'Other Cached Models'
                       return (
                         <div key={group} className="space-y-2">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -1127,12 +1209,15 @@ export function SettingsPage({
                               Boolean(m.engine_id) &&
                               m.id !== 'htdemucs_ft' &&
                               (draft.vocal_separator_engine || 'htdemucs') === m.engine_id
+                            const isActiveAligner =
+                              m.kind === 'aligner' && m.installed && Boolean(draft.surgical_phoneme_dip)
                             const canUse =
                               m.installed &&
                               group !== 'extra' &&
                               m.id !== 'htdemucs_ft' &&
                               !isActiveWhisper &&
-                              !isActiveSep
+                              !isActiveSep &&
+                              !isActiveAligner
                             return (
                               <div
                                 key={`${group}-${m.id}-${m.path}`}
@@ -1152,7 +1237,7 @@ export function SettingsPage({
                                           Cached
                                         </span>
                                       )}
-                                      {(isActiveWhisper || isActiveSep) && (
+                                      {(isActiveWhisper || isActiveSep || isActiveAligner) && (
                                         <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#a855f7]/20 text-[#d8b4fe]">
                                           Active
                                         </span>
@@ -1192,19 +1277,27 @@ export function SettingsPage({
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     {canUse && (
                                       <button
+                                        type="button"
                                         disabled={job.busy}
                                         onClick={async () => {
                                           const upd =
                                             m.kind === 'whisper'
                                               ? { whisper_model: m.id }
-                                              : { vocal_separator_engine: m.engine_id }
+                                              : m.kind === 'aligner'
+                                                ? { surgical_phoneme_dip: true }
+                                                : { vocal_separator_engine: m.engine_id }
                                           setDraft((prev) => ({ ...prev, ...upd }))
                                           await onSave(upd)
-                                          onToast(`Switched to ${m.name}.`, 'success')
+                                          onToast(
+                                            m.kind === 'aligner'
+                                              ? `Enabled Surgical Phoneme Dip (${m.name}).`
+                                              : `Switched to ${m.name}.`,
+                                            'success'
+                                          )
                                         }}
-                                        className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg bg-[var(--accent)]/20 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white text-xs font-semibold disabled:opacity-40 transition cursor-pointer"
+                                        className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg bg-[var(--accent)]/20 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white text-xs font-semibold disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
                                       >
-                                        Use
+                                        {m.kind === 'aligner' ? 'Enable' : 'Use'}
                                       </button>
                                     )}
                                     {isDl ? (

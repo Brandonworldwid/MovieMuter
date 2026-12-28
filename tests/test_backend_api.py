@@ -341,6 +341,48 @@ def main():
             r_cbad = client.get("/api/audio/censor-preview", params={"effect": "custom_wav", "custom_wav": os.path.join(work, "bad.txt")}, headers=headers)
             check("censor_preview_bad_ext_400", r_cbad.status_code == 400, f"status={r_cbad.status_code}")
 
+            # 15. Surgical Phoneme Dip status, settings persistence, and catalog entry
+            r_hlth_pa = client.get("/api/health", headers=headers)
+            pa_hlth = r_hlth_pa.json().get("phoneme_aligner") or {}
+            check(
+                "health_reports_phoneme_aligner_status",
+                r_hlth_pa.status_code == 200
+                and {"available", "runtime_ready", "model_installed"}.issubset(pa_hlth.keys())
+                and pa_hlth.get("engine") == "mms_fa_300m"
+                and pa_hlth.get("model_id") == "mms_fa_aligner",
+                str(pa_hlth),
+            )
+            r_rt_pa = client.get("/api/runtime/status", headers=headers)
+            pa_rt = r_rt_pa.json().get("phoneme_aligner") or {}
+            check(
+                "runtime_status_reports_phoneme_aligner",
+                r_rt_pa.status_code == 200
+                and {"available", "runtime_ready", "model_installed"}.issubset(pa_rt.keys())
+                and pa_rt.get("engine") == "mms_fa_300m"
+                and pa_rt.get("model_id") == "mms_fa_aligner",
+                str(pa_rt),
+            )
+            r_pa_put = client.put(
+                "/api/settings",
+                headers=headers,
+                json={"updates": {"surgical_phoneme_dip": True, "phoneme_dip_style": "tight_word"}},
+            )
+            pa_cfg = (r_pa_put.json().get("settings") or {}) if r_pa_put.status_code == 200 else {}
+            check(
+                "phoneme_dip_settings_persist",
+                r_pa_put.status_code == 200
+                and pa_cfg.get("surgical_phoneme_dip") is True
+                and pa_cfg.get("phoneme_dip_style") == "tight_word",
+                str(r_pa_put.text),
+            )
+            cat_models = client.get("/api/models/catalog", headers=headers).json().get("models", [])
+            aligner_item = next((m for m in cat_models if m.get("id") == "mms_fa_aligner"), None)
+            check(
+                "models_catalog_lists_mms_fa_aligner",
+                aligner_item is not None and aligner_item.get("kind") == "aligner",
+                str(aligner_item),
+            )
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)

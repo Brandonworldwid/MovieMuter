@@ -32,6 +32,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "vocal_separation": True,
     "vocal_only_mute": True,
     "vocal_separator_engine": "htdemucs",
+    "surgical_phoneme_dip": False,
+    "phoneme_dip_style": "phoneme_core",
     "center_only_mute": False,
     "fast_htdemucs_gate": False,
     "mute_mode": "silence",

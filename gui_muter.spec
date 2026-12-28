@@ -71,6 +71,7 @@ a = Analysis(
     datas=[
         ('version.json', '.'),
         ('demucs_worker.py', 'workers'),
+        ('phoneme_aligner_worker.py', 'workers'),
         ('sep_models', 'workers/sep_models'),
         ('frontend/dist', 'frontend/dist'),
     ] + _WEBVIEW_DATAS,
@@ -94,6 +95,7 @@ a = Analysis(
         'model_manager',
         'cuda_manager',
         'vocal_separator',
+        'phoneme_aligner',
         'update_checker',
         'smart_renamer',
         'subtitle_censor',

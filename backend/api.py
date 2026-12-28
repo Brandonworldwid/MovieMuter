@@ -25,6 +25,7 @@ import engine_shared
 import express_mode
 import main_muter
 import model_manager
+import phoneme_aligner
 import smart_renamer
 import subtitle_aligner
 import subtitle_censor
@@ -269,6 +270,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "ffprobe_path": fp_path or "",
             "cuda_installed": cuda_manager.is_cuda_installed(),
             "htdemucs": demucs_st,
+            "phoneme_aligner": phoneme_aligner.get_status(force_refresh=False),
             "busy": jobs.busy,
         }
 
@@ -279,6 +281,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "cuda_installed": cuda_manager.is_cuda_installed(),
             "cuda_dir": cuda_manager.get_cuda_dir(),
             "htdemucs": demucs_st,
+            "phoneme_aligner": phoneme_aligner.get_status(force_refresh=refresh),
             "separator_engines": vocal_separator.SEPARATOR_ENGINES,
             "whisper_models": _list_cached_whisper_models(),
             "hf_cache_dirs": engine_shared.get_whisper_cache_search_dirs(),

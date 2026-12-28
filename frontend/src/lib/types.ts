@@ -51,7 +51,7 @@ export interface MuteHit {
 
 export interface ModelCatalogItem {
   id: string
-  kind: 'whisper' | 'cinema_dnr' | 'music_vocal' | 'htdemucs' | string
+  kind: 'whisper' | 'cinema_dnr' | 'music_vocal' | 'htdemucs' | 'aligner' | string
   engine_id?: string
   name: string
   repo_id: string
@@ -149,6 +149,17 @@ export interface JobState {
   watch_pending: number
 }
 
+export interface PhonemeAlignerStatus {
+  available: boolean
+  runtime_ready: boolean
+  model_installed: boolean
+  has_cuda: boolean
+  gpu_name?: string
+  model_path?: string
+  engine: string
+  model_id: string
+}
+
 export interface HealthInfo {
   version: string
   ffmpeg: {
@@ -177,6 +188,7 @@ export interface HealthInfo {
       }
     >
   }
+  phoneme_aligner?: PhonemeAlignerStatus
   busy: boolean
 }
 
@@ -184,6 +196,7 @@ export interface RuntimeStatus {
   cuda_installed: boolean
   cuda_dir: string
   htdemucs: HealthInfo['htdemucs']
+  phoneme_aligner?: PhonemeAlignerStatus
   separator_engines?: SeparatorEngineInfo[]
   whisper_models: { id: string; path: string; size_mb: number }[]
   hf_cache_dirs: string[]
@@ -208,6 +221,8 @@ export interface SettingsMap {
   vocal_separation: boolean
   vocal_only_mute: boolean
   vocal_separator_engine?: string
+  surgical_phoneme_dip?: boolean
+  phoneme_dip_style?: 'phoneme_core' | 'tight_word' | string
   center_only_mute: boolean
   fast_htdemucs_gate: boolean
   mute_mode: string
