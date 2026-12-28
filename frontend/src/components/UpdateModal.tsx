@@ -40,7 +40,9 @@ export function UpdateModal({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close update modal"
             className="p-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -67,7 +69,7 @@ export function UpdateModal({
               </div>
               <div className="h-2.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                 <div
-                  className="h-full bg-[var(--accent)] transition-all duration-200"
+                  className="h-full bg-[var(--accent)] transition-[width] duration-200"
                   style={{ width: `${Math.max(4, progress)}%` }}
                 />
               </div>

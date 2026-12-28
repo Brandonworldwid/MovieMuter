@@ -113,22 +113,28 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
                 ))}
               </div>
               <button
+                type="button"
                 onClick={() => setTall((t) => !t)}
                 title={tall ? 'Compact height' : 'Tall height'}
+                aria-label={tall ? 'Compact log height' : 'Expand log height'}
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 {tall ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
               <button
+                type="button"
                 onClick={copyLogs}
                 title="Copy visible logs"
+                aria-label="Copy visible logs"
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
               </button>
               <button
+                type="button"
                 onClick={onClear}
                 title="Clear log buffer"
+                aria-label="Clear log buffer"
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -136,8 +142,10 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
             </>
           )}
           <button
+            type="button"
             onClick={onToggle}
             title={open ? 'Collapse log' : 'Expand log'}
+            aria-label={open ? 'Collapse console log' : 'Expand console log'}
             className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-white transition cursor-pointer"
           >
             {open ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}

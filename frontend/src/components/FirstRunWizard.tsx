@@ -199,7 +199,7 @@ export function FirstRunWizard({
                   </div>
                   <div className="h-2.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                     <div
-                      className="h-full bg-[var(--accent)] transition-all"
+                      className="h-full bg-[var(--accent)] transition-[width]"
                       style={{ width: `${progress}%` }}
                     />
                   </div>
