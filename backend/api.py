@@ -410,11 +410,11 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
                 if isinstance(_traw, dict):
                     transcript_is_express = bool(_traw.get("express_mode"))
                     transcript_is_sniper = bool(_traw.get("sniper_mode"))
-            except Exception:
+            except (OSError, json.JSONDecodeError, ValueError):
                 pass
             try:
                 cached_counts = main_muter.get_word_counts(t_json, engine_shared.get_settings_path())
-            except Exception:
+            except (OSError, json.JSONDecodeError, ValueError, KeyError):
                 pass
 
         cfg = load_settings_dict()
@@ -638,7 +638,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
                                 media_type="audio/wav",
                                 headers={"Cache-Control": "no-store"},
                             )
-                except Exception:
+                except (OSError, wave.Error, ValueError):
                     pass
 
             ffmpeg = engine_shared.resolve_ffmpeg()
@@ -825,7 +825,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             try:
                 with open(_rename_history_path(), "w", encoding="utf-8") as f:
                     json.dump(history, f, indent=2)
-            except Exception:
+            except OSError:
                 pass
         return {"renamed": renamed, "errors": errors, "can_undo": len(history) > 0}
 
