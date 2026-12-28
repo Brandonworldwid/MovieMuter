@@ -1172,6 +1172,8 @@ def apply_censor(
     hybrid_sub_check = bool(cfg.get("hybrid_subtitle_crosscheck", False))
     auto_censor_subs = bool(cfg.get("auto_censor_subtitles", False))
     export_edl_report = bool(cfg.get("export_edl_report", False))
+    surgical_phoneme_dip = bool(cfg.get("surgical_phoneme_dip", False))
+    phoneme_dip_style = (cfg.get("phoneme_dip_style") or "phoneme_core").strip().lower()
     lang_pref = (cfg.get("language") or "en").strip().lower()
 
     if wide_mode:
@@ -1308,10 +1310,47 @@ def apply_censor(
             pre_probed_subs=_get_sub_streams(),
         )
 
+    effective_fade = fade_duration
+    if surgical_phoneme_dip and custom_mutes is None and not wide_mode and mute_regions:
+        import phoneme_aligner
+        if pre_probed_tracks is None:
+            pre_probed_tracks = engine_shared.probe_audio_tracks(original_mp4)
+        _t_idx = max(0, min(int(audio_track_index), len(pre_probed_tracks) - 1)) if pre_probed_tracks else 0
+        _t_info = pre_probed_tracks[_t_idx] if pre_probed_tracks else {}
+        _iso_c = track_has_center_channel(_t_info) and not bool(cfg.get("vocal_only_mute", False))
+        _any_aligned = 0
+        if version_plans is not None:
+            for _vplan in version_plans:
+                _refined, _st = phoneme_aligner.refine_mute_regions_with_ctc(
+                    original_mp4, words_data, _vplan["regions"],
+                    stream_index=_t_idx, total_duration=total_duration,
+                    style=phoneme_dip_style, audio_start_time=_t_info.get("start_time"),
+                    isolate_center=_iso_c,
+                )
+                _vplan["regions"] = _refined
+                _any_aligned += int(_st.get("aligned", 0))
+            if _any_aligned > 0:
+                mute_regions = [r for _vp in version_plans for r in _vp["regions"]]
+        else:
+            _refined, _st = phoneme_aligner.refine_mute_regions_with_ctc(
+                original_mp4, words_data, mute_regions,
+                stream_index=_t_idx, total_duration=total_duration,
+                style=phoneme_dip_style, audio_start_time=_t_info.get("start_time"),
+                isolate_center=_iso_c,
+            )
+            _any_aligned = int(_st.get("aligned", 0))
+            if _any_aligned > 0:
+                mute_regions = _refined
+        if _any_aligned > 0:
+            effective_fade = min(float(fade_duration), 0.030)
+            print("[MUTES_RESET]", flush=True)
+            for _rs, _re, _rw in mute_regions:
+                _emit_mute_hit(_rs, _re, _rw)
+
     if version_plans is not None:
         chain_plans = []
         for c_idx, v in enumerate(version_plans):
-            chains, raw_windows = build_silence_chains(v["regions"], fade_duration, mute_mode)
+            chains, raw_windows = build_silence_chains(v["regions"], effective_fade, mute_mode)
             chain_plans.append({
                 "out_label": f"out_a{c_idx}",
                 "chains": chains,
@@ -1320,7 +1359,7 @@ def apply_censor(
                 "title": v["name"],
             })
     else:
-        chains, raw_windows = build_silence_chains(mute_regions, fade_duration, mute_mode)
+        chains, raw_windows = build_silence_chains(mute_regions, effective_fade, mute_mode)
         chain_plans = [{
             "out_label": "out_a",
             "chains": chains,
@@ -1407,7 +1446,7 @@ def apply_censor(
                         channel_layout=layout_str,
                         encoder=sel_enc,
                         bitrate=sel_br,
-                        fade_duration=fade_duration,
+                        fade_duration=effective_fade,
                         mute_mode=mute_mode,
                         bleep_style=bleep_style,
                         custom_bleep_wav=custom_bleep_wav,

@@ -261,6 +261,25 @@ MODEL_CATALOG = [
             "English only; noticeably lower recall than large-v3-turbo",
         ],
     },
+    {
+        "id": "mms_fa_aligner",
+        "kind": "aligner",
+        "name": "MMS-300M Forced Aligner (CTC)",
+        "repo_id": "MahmoudAshraf/mms-300m-1130-forced-aligner",
+        "allow_patterns": ["model.safetensors", "config.json", "vocab.json"],
+        "marker": "model.safetensors",
+        "est_size_mb": 1204,
+        "benchmark": "20 ms CTC phoneme precision · 1,130 languages",
+        "recommended_for": "Surgical Phoneme Dip & Millisecond Word Boundaries",
+        "description": "Meta Wav2Vec2 CTC forced aligner for millisecond phoneme/word snapping",
+        "pros": [
+            "Pinpoints exact 20 ms vowel & consonant boundaries (eliminates Whisper drift)",
+            "Snaps even rough subtitle cross-check hits to exact spoken milliseconds",
+        ],
+        "cons": [
+            "1.2 GB download; requires the PyTorch AI runtime (CUDA recommended)",
+        ],
+    },
 ]
 
 
@@ -268,8 +287,8 @@ def _hf_repo_folder_name(repo_id):
     return "models--" + str(repo_id or "").strip().replace("/", "--")
 
 
-_SEP_KINDS = {"htdemucs", "cinema_dnr", "music_vocal"}
-_EXTRA_NAME_KEYWORDS = ("whisper", "demucs", "bandit", "tiger", "roformer", "dnr")
+_SEP_KINDS = {"htdemucs", "cinema_dnr", "music_vocal", "aligner"}
+_EXTRA_NAME_KEYWORDS = ("whisper", "demucs", "bandit", "tiger", "roformer", "dnr", "mms", "aligner")
 
 
 def _get_catalog_repo_folders():
