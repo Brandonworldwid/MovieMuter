@@ -13,8 +13,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import wave
 from typing import Any
+
+import numpy as np
 
 import engine_shared
 import nllb_translator
@@ -422,3 +426,176 @@ def install_dubbing_runtime() -> bool:
         return True
     print("ERROR: Chatterbox import probe failed after installation.", flush=True)
     return False
+
+
+def _read_wav_float32(path: str) -> tuple[np.ndarray, int]:
+    """Read 16-bit PCM WAV into (C, T) float32 array in [-1, 1]."""
+    with wave.open(path, "rb") as wf:
+        sr = wf.getframerate()
+        n_ch = wf.getnchannels()
+        sw = wf.getsampwidth()
+        raw = wf.readframes(wf.getnframes())
+    if sw != 2:
+        raise ValueError(f"Expected 16-bit PCM WAV, got {sw * 8}-bit: {path}")
+    arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    return arr.reshape(-1, n_ch).T.copy(), sr
+
+
+def _resample_and_tempo_to_44k(src_wav: str, dst_wav: str, target_sr: int, atempo: str | None) -> bool:
+    ffmpeg_exe = engine_shared.resolve_ffmpeg()
+    af = [atempo] if atempo else []
+    af.extend([f"aresample={target_sr}", "aformat=channel_layouts=stereo"])
+    res = subprocess.run(
+        [ffmpeg_exe, "-nostdin", "-protocol_whitelist", "file,pipe", "-v", "error", "-y",
+         "-i", src_wav, "-af", ",".join(af), "-c:a", "pcm_s16le", dst_wav],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
+        creationflags=engine_shared.SUBPROCESS_FLAGS,
+    )
+    return res.returncode == 0 and os.path.isfile(dst_wav) and os.path.getsize(dst_wav) > 44
+
+
+def assemble_dubbed_audio(
+    bed_wav: str,
+    cue_entries: list[dict[str, Any]],
+    output_wav: str,
+    *,
+    clip_offset_sec: float = 0.0,
+    total_dur_sec: float | None = None,
+    bed_duck_gain: float = 0.708,
+) -> bool:
+    """Mix time-fitted, RMS-matched dubbed cues over the stereo bed with soft fades."""
+    bed, sr = _read_wav_float32(bed_wav)
+    if bed.shape[0] == 1:
+        bed = np.repeat(bed, 2, axis=0)
+    n_samples = int(round(total_dur_sec * sr)) if total_dur_sec else bed.shape[1]
+    if bed.shape[1] < n_samples:
+        bed = np.pad(bed, ((0, 0), (0, n_samples - bed.shape[1])))
+    elif bed.shape[1] > n_samples:
+        bed = bed[:, :n_samples]
+
+    speech_mix = np.zeros((2, n_samples), dtype=np.float32)
+    duck_mask = np.zeros(n_samples, dtype=np.float32)
+    fade_n = max(1, int(round(0.015 * sr)))
+    work_dir = tempfile.mkdtemp(prefix="mm_dubmix_")
+    try:
+        for idx, cue in enumerate(cue_entries):
+            c_wav = cue.get("wav_path") or ""
+            if not c_wav or not os.path.isfile(c_wav):
+                continue
+            raw_gen, gen_sr = _read_wav_float32(c_wav)
+            gen_dur = raw_gen.shape[1] / float(max(1, gen_sr))
+            slot_end = float(cue.get("max_slot_end", cue["end"]))
+            atempo = build_atempo_filter(gen_dur, max(0.15, slot_end - float(cue["start"])))
+            fitted_path = os.path.join(work_dir, f"fit_{idx}.wav")
+            if not _resample_and_tempo_to_44k(c_wav, fitted_path, sr, atempo):
+                continue
+            sig, _ = _read_wav_float32(fitted_path)
+            if sig.shape[1] == 0:
+                continue
+
+            ref_rms = float(cue.get("ref_rms") or 0.0)
+            gen_rms = float(np.sqrt(np.mean(sig * sig))) if sig.size else 0.0
+            gain_db = compute_rms_gain_db(ref_rms, gen_rms)
+            if gain_db != 0.0:
+                sig *= float(10.0 ** (gain_db / 20.0))
+
+            fn = min(fade_n, sig.shape[1] // 2)
+            if fn > 0:
+                ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, fn, dtype=np.float32))
+                sig[:, :fn] *= ramp
+                sig[:, -fn:] *= ramp[::-1]
+
+            s_pos = max(0, int(round((float(cue["start"]) - clip_offset_sec) * sr)))
+            if s_pos >= n_samples:
+                continue
+            avail = min(sig.shape[1], n_samples - s_pos)
+            speech_mix[:, s_pos : s_pos + avail] += sig[:, :avail]
+            duck_mask[s_pos : s_pos + avail] = 1.0
+
+        bed_gain = 1.0 - duck_mask * (1.0 - float(bed_duck_gain))
+        mixed = bed * bed_gain[np.newaxis, :] + speech_mix
+        peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
+        if peak > 0.98:
+            mixed = np.tanh(mixed / peak * 1.15) * 0.98
+
+        out_stem, out_ext = os.path.splitext(output_wav)
+        tmp_out = f"{out_stem}.tmp{out_ext or '.wav'}"
+        pcm = (np.clip(mixed.T, -1.0, 1.0) * 32767.0).astype("<i2")
+        with wave.open(tmp_out, "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+        os.replace(tmp_out, output_wav)
+        return os.path.isfile(output_wav) and os.path.getsize(output_wav) > 44
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def remux_dubbed_video(
+    source_movie: str,
+    dubbed_audio_wav: str,
+    final_output: str,
+    *,
+    target_lang: str = "en",
+    make_default: bool = True,
+    keep_original_audio: bool = True,
+    pre_probed_media: dict[str, Any] | None = None,
+) -> bool:
+    """Remux dubbed audio into final_output via atomic temp file and lossless -c:v copy."""
+    media = pre_probed_media if pre_probed_media is not None else engine_shared.probe_media(source_movie)
+    orig_tracks = media.get("audio_tracks") or []
+    lang_info = nllb_translator.get_language_info(target_lang) or {"name": target_lang.upper(), "iso3": "und"}
+    out_dir = os.path.dirname(os.path.abspath(final_output))
+    os.makedirs(out_dir, exist_ok=True)
+    stem, ext = os.path.splitext(final_output)
+    tmp_out = f"{stem}.tmp{ext or '.mkv'}"
+    is_mp4 = (ext or "").lower() in (".mp4", ".m4v", ".mov")
+
+    cmd = [
+        engine_shared.resolve_ffmpeg(), "-nostdin", "-protocol_whitelist", "file,pipe", "-y",
+        "-i", source_movie, "-i", dubbed_audio_wav,
+        "-map", "0:v:0?", "-map_metadata", "0", "-map_chapters", "0",
+    ]
+    codec_args = ["-c:v", "copy"]
+    out_a = 0
+    if keep_original_audio:
+        for i in range(len(orig_tracks)):
+            cmd.extend(["-map", f"0:a:{i}"])
+            codec_args.extend([f"-c:a:{out_a}", "copy"])
+            if make_default:
+                codec_args.extend([f"-disposition:a:{out_a}", "0"])
+            out_a += 1
+
+    cmd.extend(["-map", "1:a:0"])
+    codec_args.extend([
+        f"-c:a:{out_a}", "aac", f"-b:a:{out_a}", "320k",
+        f"-metadata:s:a:{out_a}", f"language={lang_info['iso3']}",
+        f"-metadata:s:a:{out_a}", f"title=AI Dub ({lang_info['name']})",
+        f"-disposition:a:{out_a}", "default" if make_default else "0",
+    ])
+    if is_mp4:
+        cmd.extend(["-movflags", "+faststart"])
+    else:
+        cmd.extend(["-map", "0:s?", "-map", "0:t?"])
+        codec_args.extend(["-c:s", "copy", "-c:t", "copy"])
+    cmd.extend(codec_args)
+    cmd.append(tmp_out)
+
+    try:
+        res = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            encoding="utf-8", errors="replace", timeout=900,
+            creationflags=engine_shared.SUBPROCESS_FLAGS,
+        )
+        if res.returncode != 0 or not os.path.isfile(tmp_out) or os.path.getsize(tmp_out) <= 0:
+            print(f"ERROR: Dubbed remux failed (code {res.returncode}): {(res.stderr or '')[-400:]}", flush=True)
+            return False
+        os.replace(tmp_out, final_output)
+        return True
+    finally:
+        if os.path.exists(tmp_out):
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
