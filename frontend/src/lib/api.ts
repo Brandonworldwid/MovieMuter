@@ -95,6 +95,12 @@ export function getDubbingPreviewUrl(previewPath: string): string {
   return `/api/dubbing/preview-audio?${qs.toString()}`
 }
 
+export function getSceneGuardThumbUrl(filename: string): string {
+  const token = getAuthToken()
+  const qs = token ? `?token=${encodeURIComponent(token)}` : ''
+  return `/api/scene-guard/thumb/${encodeURIComponent(filename)}${qs}`
+}
+
 export const SEP_ENGINE_SHORT_LABELS: Record<string, string> = {
   bandit_dnr: 'Cinema DnR (Bandit-64)',
   dbs_tiger_dnr: 'Cinema DnR (DBS-TIGER)',

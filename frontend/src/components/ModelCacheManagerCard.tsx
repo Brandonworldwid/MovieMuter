@@ -15,6 +15,7 @@ const GROUPS = [
   ['music_vocal', 'Music & Vocal Models'],
   ['aligner', 'Phoneme Alignment Models (CTC Forced Alignment)'],
   ['translator', 'Offline Translation Models (NLLB-200)'],
+  ['vision', 'Visual Scene Guard Models (ONNX Nudity & Violence)'],
   ['whisper', 'Whisper Speech Models'],
   ['extra', 'Other Cached Models'],
 ] as const
@@ -128,6 +129,7 @@ export function ModelCacheManagerCard({
                     m.installed &&
                     group !== 'extra' &&
                     m.kind !== 'translator' &&
+                    m.kind !== 'vision' &&
                     m.id !== 'htdemucs_ft' &&
                     !isActiveWhisper &&
                     !isActiveSep &&
