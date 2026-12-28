@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -70,31 +69,41 @@ def _run_ffmpeg(
 
 
 def probe_video_stream_info(video_path: str) -> dict[str, Any]:
-    """Probe codec, resolution, pix_fmt, duration, and audio presence via ffprobe."""
-    cmd = [engine_shared.resolve_ffprobe(), "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,pix_fmt:format=duration", "-of", "json", video_path]
+    """Probe codec, auto-rotated resolution, pix_fmt, duration, and audio presence."""
+    cmd = [
+        engine_shared.resolve_ffprobe(), "-v", "error",
+        "-show_entries", "stream=codec_type,codec_name,width,height,pix_fmt:stream_tags=rotate:stream_side_data=rotation:format=duration",
+        "-of", "json", video_path,
+    ]
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=engine_shared.SUBPROCESS_FLAGS)
     data = json.loads(res.stdout or "{}") if res.returncode == 0 else {}
     v_stream = next((s for s in (data.get("streams") or []) if s.get("codec_type") == "video"), {})
+    w = int(v_stream.get("width") or 1280)
+    h = int(v_stream.get("height") or 720)
+    rot = 0
+    tags = v_stream.get("tags") or {}
+    if tags.get("rotate") is not None:
+        try:
+            rot = int(round(float(tags["rotate"])))
+        except (TypeError, ValueError):
+            rot = 0
+    for sd in (v_stream.get("side_data_list") or []):
+        if sd.get("rotation") is not None:
+            try:
+                rot = int(round(float(sd["rotation"])))
+            except (TypeError, ValueError):
+                pass
+    if abs(rot) % 180 == 90:
+        w, h = h, w
     has_audio = any(s.get("codec_type") == "audio" for s in (data.get("streams") or []))
     return {
         "codec": str(v_stream.get("codec_name") or "h264").lower(),
-        "width": int(v_stream.get("width") or 1280),
-        "height": int(v_stream.get("height") or 720),
+        "width": w,
+        "height": h,
         "pix_fmt": str(v_stream.get("pix_fmt") or "yuv420p"),
         "duration": float((data.get("format") or {}).get("duration") or 0.0),
         "has_audio": has_audio,
     }
-
-
-def probe_keyframes(video_path: str) -> list[float]:
-    """Return sorted keyframe timestamps (seconds) from stream 0:v:0."""
-    cmd = [engine_shared.resolve_ffprobe(), "-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries", "frame=pts_time", "-of", "csv=p=0", video_path]
-    try:
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60, creationflags=engine_shared.SUBPROCESS_FLAGS)
-        pts = sorted({round(float(line.strip().rstrip(",")), 4) for line in (res.stdout or "").splitlines() if line.strip().rstrip(",")})
-        return [t for t in pts if t >= 0.0]
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return []
 
 
 def _nvenc_usable(encoder: str) -> bool:
@@ -127,29 +136,34 @@ def _pixel_box(box: list[float], w: int, h: int) -> tuple[int, int, int, int]:
     return bx, by, bw, bh
 
 
-def _build_scale_blur_step(
-    cur: str, nxt: str, step: int, ls: float, le: float, seg_dur: float,
-    width: int, height: int, box: list[float] | None,
-) -> str:
-    """Fast downscale-upscale blur (3-5.7x faster than boxblur=20:2 on 1080p)."""
-    if box is not None:
-        bx, by, bw, bh = _pixel_box(box, width, height)
-        if (bw * bh) / max(float(width * height), 1.0) < 0.65:
-            dw, dh = max(4, (bw // 16) & ~1), max(4, (bh // 16) & ~1)
-            return (
-                f"[{cur}]split=2[bva{step}][bvc{step}];"
-                f"[bvc{step}]crop={bw}:{bh}:{bx}:{by},scale={dw}:{dh}:flags=fast_bilinear,"
-                f"scale={bw}:{bh}:flags=bilinear[bvb{step}];"
-                f"[bva{step}][bvb{step}]overlay={bx}:{by}:enable='between(t,{ls:.3f},{le:.3f})'[{nxt}]"
-            )
-    dw, dh = max(8, (width // 16) & ~1), max(8, (height // 16) & ~1)
-    if ls <= 0.05 and le >= seg_dur - 0.05:
-        return f"[{cur}]scale={dw}:{dh}:flags=fast_bilinear,scale={width}:{height}:flags=bilinear[{nxt}]"
-    return (
-        f"[{cur}]split=2[bva{step}][bvc{step}];"
-        f"[bvc{step}]scale={dw}:{dh}:flags=fast_bilinear,scale={width}:{height}:flags=bilinear[bvb{step}];"
-        f"[bva{step}][bvb{step}]overlay=0:0:enable='between(t,{ls:.3f},{le:.3f})'[{nxt}]"
-    )
+def _collect_segment_ops(
+    seg_start: float, seg_end: float, seg_scenes: list[dict[str, Any]], width: int, height: int,
+) -> tuple[list[tuple[int, int, int, int, float, float]], list[tuple[float, float]], list[tuple[float, float]], list[tuple[float, float]]]:
+    seg_dur = max(0.05, seg_end - seg_start)
+    box_ops: list[tuple[int, int, int, int, float, float]] = []
+    full_spans: list[tuple[float, float]] = []
+    blk_spans: list[tuple[float, float]] = []
+    mute_spans: list[tuple[float, float]] = []
+    frame_area = max(float(width * height), 1.0)
+    for sc in seg_scenes:
+        ls = max(0.0, float(sc["start"]) - seg_start)
+        le = min(seg_dur, float(sc["end"]) - seg_start)
+        if le <= ls + 0.02:
+            continue
+        act = sc["action"]
+        if act == "box_blur" and sc.get("boxes"):
+            bx, by, bw, bh = _pixel_box(sc["boxes"][0], width, height)
+            if (bw * bh) / frame_area < 0.65:
+                box_ops.append((bx, by, bw, bh, ls, le))
+            else:
+                full_spans.append((ls, le))
+        elif act == "full_blur":
+            full_spans.append((ls, le))
+        elif act == "blackout":
+            blk_spans.append((ls, le))
+            if sc.get("mute_audio", True):
+                mute_spans.append((ls, le))
+    return box_ops, full_spans, blk_spans, mute_spans
 
 
 def build_visual_filter_for_segment(
@@ -161,37 +175,63 @@ def build_visual_filter_for_segment(
     in_label: str = "0:v",
     out_label: str = "vout",
 ) -> tuple[str, str]:
-    """Build FFmpeg video filtergraph and audio mute chain for a segment."""
+    """Build O(1) shared-blur FFmpeg filtergraph and audio mute chain for a segment."""
     seg_dur = max(0.05, seg_end - seg_start)
+    box_ops, full_spans, blk_spans, mute_spans = _collect_segment_ops(seg_start, seg_end, seg_scenes, width, height)
+    if not box_ops and not full_spans and not blk_spans:
+        a_af = f"volume=enable='{'+'.join(f'between(t,{s:.3f},{e:.3f})' for s, e in mute_spans)}':volume=0" if mute_spans else ""
+        return "", a_af
+
+    pfx = in_label.replace(":", "")
     v_parts: list[str] = []
-    a_parts: list[str] = []
     cur = in_label
     step = 0
-    for sc in seg_scenes:
-        ls = max(0.0, float(sc["start"]) - seg_start)
-        le = min(seg_dur, float(sc["end"]) - seg_start)
-        if le <= ls + 0.02:
-            continue
-        act = sc["action"]
-        nxt = f"sgv{step}"
-        if act == "box_blur" and sc.get("boxes"):
-            v_parts.append(_build_scale_blur_step(cur, nxt, step, ls, le, seg_dur, width, height, sc["boxes"][0]))
+    dw, dh = max(6, (width // 32) & ~1), max(6, (height // 32) & ~1)
+
+    if box_ops or full_spans:
+        full_covers_all = (not box_ops and len(full_spans) == 1 and full_spans[0][0] <= 0.05 and full_spans[0][1] >= seg_dur - 0.05)
+        if full_covers_all:
+            nxt = f"{pfx}_v{step}"
+            v_parts.append(f"[{cur}]scale={dw}:{dh}:flags=area,scale={width}:{height}:flags=bilinear[{nxt}]")
             cur = nxt
             step += 1
-        elif act == "full_blur":
-            v_parts.append(_build_scale_blur_step(cur, nxt, step, ls, le, seg_dur, width, height, None))
-            cur = nxt
-            step += 1
-        elif act == "blackout":
-            v_parts.append(f"[{cur}]drawbox=x=0:y=0:w=iw:h=ih:color=black@1:t=fill:enable='between(t,{ls:.3f},{le:.3f})'[{nxt}]")
-            cur = nxt
-            step += 1
-            if sc.get("mute_audio", True):
-                a_parts.append(f"volume=enable='between(t,{ls:.3f},{le:.3f})':volume=0")
-    if v_parts:
-        last_tag = f"[sgv{step - 1}]"
-        v_parts[-1] = v_parts[-1][: -len(last_tag)] + f"[{out_label}]"
-    return ";".join(v_parts), ",".join(a_parts)
+        else:
+            n_br = len(box_ops) + (1 if full_spans else 0)
+            v_parts.append(f"[{cur}]split=2[{pfx}_base][{pfx}_bsrc]")
+            blur_chain = f"[{pfx}_bsrc]scale={dw}:{dh}:flags=area,scale={width}:{height}:flags=bilinear"
+            if n_br == 1:
+                bl_tags = [f"{pfx}_bl0"]
+                v_parts.append(f"{blur_chain}[{bl_tags[0]}]")
+            else:
+                bl_tags = [f"{pfx}_bl{i}" for i in range(n_br)]
+                v_parts.append(f"{blur_chain},split={n_br}" + "".join(f"[{t}]" for t in bl_tags))
+            cur = f"{pfx}_base"
+            b_idx = 0
+            for bx, by, bw, bh, ls, le in box_ops:
+                bt = bl_tags[b_idx]
+                ct = f"{pfx}_bc{b_idx}"
+                nxt = f"{pfx}_v{step}"
+                v_parts.append(f"[{bt}]crop={bw}:{bh}:{bx}:{by}[{ct}];[{cur}][{ct}]overlay={bx}:{by}:enable='between(t,{ls:.3f},{le:.3f})'[{nxt}]")
+                cur = nxt
+                b_idx += 1
+                step += 1
+            if full_spans:
+                expr = "+".join(f"between(t,{ls:.3f},{le:.3f})" for ls, le in full_spans)
+                nxt = f"{pfx}_v{step}"
+                v_parts.append(f"[{cur}][{bl_tags[b_idx]}]overlay=0:0:enable='{expr}'[{nxt}]")
+                cur = nxt
+                step += 1
+
+    if blk_spans:
+        expr = "+".join(f"between(t,{ls:.3f},{le:.3f})" for ls, le in blk_spans)
+        nxt = f"{pfx}_v{step}"
+        v_parts.append(f"[{cur}]drawbox=x=0:y=0:w=iw:h=ih:color=black@1:t=fill:enable='{expr}'[{nxt}]")
+        cur = nxt
+
+    last_tag = f"[{cur}]"
+    v_parts[-1] = v_parts[-1][: -len(last_tag)] + f"[{out_label}]"
+    a_af = f"volume=enable='{'+'.join(f'between(t,{s:.3f},{e:.3f})' for s, e in mute_spans)}':volume=0" if mute_spans else ""
+    return ";".join(v_parts), a_af
 
 
 def _rm_quiet(path: str) -> None:
@@ -230,91 +270,14 @@ def _render_single_pass(video_path: str, out_mkv: str, scenes: list[dict[str, An
     if info["has_audio"]:
         cmd.extend(["-map", "0:a:0"])
         cmd.extend(["-af", a_af, "-c:a", "aac", "-b:a", "192k"] if a_af else ["-c:a", "copy"])
+    cmd.extend(["-fps_mode", "passthrough"])
     cmd.extend(enc_args + [tmp_mkv])
     res = _run_ffmpeg(cmd, progress_range=(12, 96), seg_dur=info["duration"])
     if res.returncode == 0 and os.path.isfile(tmp_mkv):
         os.replace(tmp_mkv, out_mkv)
         return True, ""
-    if os.path.exists(tmp_mkv):
-        os.remove(tmp_mkv)
+    _rm_quiet(tmp_mkv)
     return False, (res.stderr or "Single-pass render failed")[-300:]
-
-
-def _render_smart_gop_splice(video_path: str, out_mkv: str, scenes: list[dict[str, Any]], info: dict[str, Any], enc_args: list[str]) -> tuple[bool, str]:
-    kfs = probe_keyframes(video_path)
-    dur = info["duration"]
-    if len(kfs) < 2 or info["codec"] not in ("h264", "hevc", "h265"):
-        return _render_single_pass(video_path, out_mkv, scenes, info, enc_args)
-    dirty = []
-    for sc in scenes:
-        if sc["action"] not in ("box_blur", "full_blur", "blackout"):
-            continue
-        k_lo = max([k for k in kfs if k <= sc["start"]], default=0.0)
-        k_hi = min([k for k in kfs if k >= sc["end"]], default=dur)
-        dirty.append((k_lo, max(k_lo + 0.25, k_hi)))
-    dirty = subs.merge_ranges(dirty)
-    if not dirty:
-        return _render_single_pass(video_path, out_mkv, scenes, info, enc_args)
-
-    chunks: list[tuple[str, float, float]] = []
-    cur = 0.0
-    for ds, de in dirty:
-        if ds > cur + 0.05:
-            chunks.append(("copy", cur, ds))
-        chunks.append(("enc", ds, de))
-        cur = de
-    if cur < dur - 0.05:
-        chunks.append(("copy", cur, dur))
-    if len(chunks) <= 1:
-        return _render_single_pass(video_path, out_mkv, scenes, info, enc_args)
-
-    reenc_audio = any(sc["action"] == "blackout" and sc.get("mute_audio", True) for sc in scenes)
-    work = tempfile.mkdtemp(prefix="mm_sg_gop_")
-    tmp_mkv = f"{os.path.splitext(out_mkv)[0]}.tmp.mkv"
-    try:
-        chunk_paths: list[str] = []
-        tot_chunk_dur = max(0.1, sum(max(0.1, ce - cs) for _, cs, ce in chunks))
-        done_dur = 0.0
-        for idx, (mode, cs, ce) in enumerate(chunks):
-            c_dur = max(0.1, ce - cs)
-            p0 = 12 + int((done_dur / tot_chunk_dur) * 80)
-            p1 = 12 + int(((done_dur + c_dur) / tot_chunk_dur) * 80)
-            cpath = os.path.join(work, f"chunk_{idx:03d}.mkv")
-            cmd = [engine_shared.resolve_ffmpeg(), "-nostdin", "-y", "-v", "error"]
-            if cs > 0.0:
-                cmd.extend(["-ss", f"{cs:.4f}"])
-            cmd.extend(["-i", video_path, "-t", f"{c_dur:.4f}"])
-            if mode == "copy":
-                cmd.extend(["-map", "0:v:0", "-c:v", "copy"])
-                if info["has_audio"]:
-                    cmd.extend(["-map", "0:a:0"] + (["-c:a", "aac", "-b:a", "192k"] if reenc_audio else ["-c:a", "copy"]))
-            else:
-                seg_sc = [s for s in scenes if s["end"] > cs and s["start"] < ce]
-                v_fc, a_af = build_visual_filter_for_segment(cs, ce, seg_sc, info["width"], info["height"])
-                cmd.extend(["-filter_complex", v_fc, "-map", "[vout]"] if v_fc else ["-map", "0:v:0"])
-                cmd.extend(enc_args)
-                if info["has_audio"]:
-                    cmd.extend(["-map", "0:a:0"])
-                    cmd.extend(["-af", a_af, "-c:a", "aac", "-b:a", "192k"] if a_af else (["-c:a", "aac", "-b:a", "192k"] if reenc_audio else ["-c:a", "copy"]))
-            cmd.append(cpath)
-            if _run_ffmpeg(cmd, progress_range=(p0, max(p0 + 1, p1)), seg_dur=c_dur).returncode != 0 or not os.path.isfile(cpath):
-                return _render_single_pass(video_path, out_mkv, scenes, info, enc_args)
-            done_dur += c_dur
-            chunk_paths.append(cpath)
-
-        print("[PROGRESS] 95", flush=True)
-        lst_path = os.path.join(work, "concat.txt")
-        with open(lst_path, "w", encoding="utf-8") as f:
-            for cp in chunk_paths:
-                f.write("file '" + cp.replace("\\", "/").replace("'", "'\\''") + "'\n")
-        res = _run_ffmpeg([engine_shared.resolve_ffmpeg(), "-nostdin", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst_path, "-c", "copy", tmp_mkv])
-        if res.returncode == 0 and os.path.isfile(tmp_mkv):
-            os.replace(tmp_mkv, out_mkv)
-            return True, ""
-        return _render_single_pass(video_path, out_mkv, scenes, info, enc_args)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-        _rm_quiet(tmp_mkv)
 
 
 def _render_with_cuts(video_path: str, out_mkv: str, scenes: list[dict[str, Any]], info: dict[str, Any], enc_args: list[str]) -> tuple[bool, list[tuple[float, float]], str]:
@@ -400,7 +363,7 @@ def apply_scene_guard(
             if os.path.isfile(sidecar):
                 srt_result = subs.shift_srt_for_cuts(sidecar, os.path.join(out_dir, f"{stem} [SceneGuard].srt"), cuts)
     elif has_visual:
-        ok, err = _render_smart_gop_splice(video_path, out_mkv, active, info, enc_args)
+        ok, err = _render_single_pass(video_path, out_mkv, active, info, enc_args)
     else:
         ok, err = _export_edl_and_chapters(video_path, out_mkv, active, info["duration"])
     print("[PROGRESS] 100", flush=True)
