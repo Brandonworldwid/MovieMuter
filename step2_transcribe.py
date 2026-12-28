@@ -366,6 +366,18 @@ if __name__ == "__main__":
             os._exit(0)
         sys.exit(_tr_code)
 
+    if len(sys.argv) >= 3 and sys.argv[1] == "--scene-guard":
+        import scene_guard_worker
+        _sg_code = scene_guard_worker.run_cli_worker(sys.argv[2])
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except (OSError, ValueError):
+            pass
+        if _sg_code == 0:
+            os._exit(0)
+        sys.exit(_sg_code)
+
     # Called as a subprocess:
     # python step2_transcribe.py <audio_path> <output_json> [device] [model_name] [extraction_mode]
     _audio = sys.argv[1] if len(sys.argv) > 1 else "temp_audio.wav"
