@@ -318,39 +318,66 @@ def find_separator_models():
     return engines
 
 
-def resolve_separator_engine(requested_engine=None, for_extraction=False):
-    """Resolve requested separator engine, falling back cleanly to HTDemucs if uncached.
+DEFAULT_FALLBACK_ORDER = ("bandit_dnr", "dbs_tiger_dnr", "bs_roformer", "mel_band_roformer", "htdemucs")
+
+
+def _engine_model_paths(engine_id, eng_map, ht_info, for_extraction=False):
+    if engine_id == "htdemucs":
+        mp = (
+            (ht_info.get("ft_vocals_model_path") or ht_info.get("base_model_path"))
+            if for_extraction
+            else (ht_info.get("base_model_path") or ht_info.get("ft_vocals_model_path"))
+        )
+        return mp, None
+    entry = eng_map.get(engine_id) or {}
+    if entry.get("available") and entry.get("model_path"):
+        return entry["model_path"], entry.get("config_path")
+    return None, None
+
+
+def resolve_separator_engine(requested_engine=None, for_extraction=False, fallback_order=None):
+    """Resolve requested separator engine with active-model-first dynamic fallback.
 
     Returns (engine_id, display_name, model_path, config_path, fallback_note).
     """
-    if requested_engine is None:
-        requested_engine = _load_user_cfg().get("vocal_separator_engine", "htdemucs")
-    req_id = (requested_engine or "htdemucs").strip().lower()
+    user_active = (_load_user_cfg().get("vocal_separator_engine") or "htdemucs").strip().lower()
+    if user_active not in _ENGINE_BY_ID:
+        user_active = "htdemucs"
+    req_id = user_active if requested_engine is None else (requested_engine or user_active).strip().lower()
     if req_id not in _ENGINE_BY_ID:
-        req_id = "htdemucs"
+        req_id = user_active
 
     eng_map = find_separator_models()
     ht_info = find_htdemucs_models()
-    fallback_note = ""
 
-    if req_id != "htdemucs":
-        entry = eng_map.get(req_id) or {}
-        if entry.get("available") and entry.get("model_path"):
-            info = _ENGINE_BY_ID[req_id]
-            return req_id, info["short_name"], entry["model_path"], entry.get("config_path"), ""
-        req_name = _ENGINE_BY_ID[req_id]["name"]
-        fallback_note = (
-            f"INFO: {req_name} is not downloaded yet; falling back to HTDemucs "
-            f"(download it in Settings → AI & Runtimes)."
-        )
-        req_id = "htdemucs"
+    req_mp, req_cp = _engine_model_paths(req_id, eng_map, ht_info, for_extraction=for_extraction)
+    if req_mp:
+        return req_id, _ENGINE_BY_ID[req_id]["short_name"], req_mp, req_cp, ""
 
-    ht_model = (
-        (ht_info.get("ft_vocals_model_path") or ht_info.get("base_model_path"))
-        if for_extraction
-        else (ht_info.get("base_model_path") or ht_info.get("ft_vocals_model_path"))
+    candidates = []
+    for cid in (user_active, *(fallback_order or DEFAULT_FALLBACK_ORDER)):
+        c_norm = (cid or "").strip().lower()
+        if c_norm in _ENGINE_BY_ID and c_norm != req_id and c_norm not in candidates:
+            candidates.append(c_norm)
+
+    req_name = _ENGINE_BY_ID[req_id]["name"]
+    for cid in candidates:
+        c_mp, c_cp = _engine_model_paths(cid, eng_map, ht_info, for_extraction=for_extraction)
+        if c_mp:
+            c_short = _ENGINE_BY_ID[cid]["short_name"]
+            note = (
+                f"INFO: {req_name} is not downloaded yet; falling back to {c_short} "
+                f"(download it in Settings → AI & Runtimes)."
+            )
+            return cid, c_short, c_mp, c_cp, note
+
+    if req_id == "htdemucs":
+        return "htdemucs", _ENGINE_BY_ID["htdemucs"]["short_name"], None, None, ""
+    fallback_note = (
+        f"INFO: {req_name} is not downloaded yet; falling back to HTDemucs "
+        f"(download it in Settings → AI & Runtimes)."
     )
-    return "htdemucs", _ENGINE_BY_ID["htdemucs"]["short_name"], ht_model, None, fallback_note
+    return "htdemucs", _ENGINE_BY_ID["htdemucs"]["short_name"], None, None, fallback_note
 
 
 def find_htdemucs_models():
@@ -723,6 +750,62 @@ def separate_vocals_stream(
     }
     ok = _run_worker(job_cfg)
     return bool(ok and os.path.isfile(output_wav_path) and os.path.getsize(output_wav_path) > 44)
+
+
+def separate_stems(
+    input_media,
+    dialogue_wav,
+    bed_wav,
+    *,
+    stream_index=0,
+    start_sec=None,
+    end_sec=None,
+    audio_start_time=None,
+    total_duration=0.0,
+    device="auto",
+    progress_range=(5, 35),
+    engine=None,
+):
+    """Export stereo 44.1 kHz dialogue_wav and accompaniment bed_wav for dubbing."""
+    status = get_status()
+    if not status.get("available"):
+        print("WARNING: AI stem separation runtime unavailable (PyTorch runtime not found).", flush=True)
+        return False
+    if not input_media or not os.path.exists(input_media):
+        print(f"ERROR: Stem separation input not found: {input_media}", flush=True)
+        return False
+
+    engine_id, _disp, model_path, config_path, fallback_note = resolve_separator_engine(
+        engine, for_extraction=False
+    )
+    if fallback_note:
+        print(fallback_note, flush=True)
+    job_cfg = {
+        "mode": "separate_stems",
+        "separator_engine": engine_id,
+        "input_media": input_media,
+        "stream_index": int(stream_index),
+        "dialogue_wav": dialogue_wav,
+        "bed_wav": bed_wav,
+        "start_sec": float(start_sec) if start_sec is not None else None,
+        "end_sec": float(end_sec) if end_sec is not None else None,
+        "audio_start_time": audio_start_time,
+        "total_duration": float(total_duration or 0.0),
+        "device": device,
+        "model_path": model_path,
+        "config_path": config_path,
+        "cache_dir": status.get("cache_dir"),
+        "ffmpeg_path": engine_shared.resolve_ffmpeg(),
+        "progress_range": list(progress_range),
+    }
+    ok = _run_worker(job_cfg)
+    return bool(
+        ok
+        and os.path.isfile(dialogue_wav)
+        and os.path.getsize(dialogue_wav) > 44
+        and os.path.isfile(bed_wav)
+        and os.path.getsize(bed_wav) > 44
+    )
 
 
 def mute_vocals_tracks_multi(
