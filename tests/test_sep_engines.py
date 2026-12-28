@@ -226,7 +226,9 @@ def _run_live_gpu_dbs_tiger(py_exe):
 def main():
     live_gpu = "--live-gpu" in sys.argv
     old_hf = os.environ.get("HUGGINGFACE_HUB_CACHE")
+    old_dirs_fn = vocal_separator.get_htdemucs_cache_search_dirs
     os.environ["HUGGINGFACE_HUB_CACHE"] = _ISO_CACHE
+    vocal_separator.get_htdemucs_cache_search_dirs = lambda: [_ISO_CACHE]
     try:
         # 1. Default setting
         check(
@@ -349,6 +351,7 @@ def main():
         if FAIL:
             sys.exit(1)
     finally:
+        vocal_separator.get_htdemucs_cache_search_dirs = old_dirs_fn
         if old_hf is None:
             os.environ.pop("HUGGINGFACE_HUB_CACHE", None)
         else:

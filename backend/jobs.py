@@ -20,6 +20,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
 import cuda_manager
+import dubbing_engine
 import engine_shared
 import main_muter
 import subtitle_censor
@@ -240,6 +241,7 @@ class JobManager:
         self.last_error: str = ""
         self.model_download: Optional[Dict[str, Any]] = None
         self.benchmark_result: Optional[Dict[str, Any]] = None
+        self.dubbing_preview_wav: str = ""
 
         # ETA tracking state
         self._duration_sec: float = 0.0
@@ -272,6 +274,7 @@ class JobManager:
                 "last_error": self.last_error,
                 "model_download": dict(self.model_download) if isinstance(self.model_download, dict) else None,
                 "benchmark_result": dict(self.benchmark_result) if isinstance(self.benchmark_result, dict) else None,
+                "dubbing_preview_wav": self.dubbing_preview_wav,
                 "logs": list(self.logs),
                 "watch_pending": len(self._watch_pending),
             }
@@ -906,6 +909,99 @@ class JobManager:
                 is_cancelled=self._cancel_event.is_set,
             )
             self._finish_job(ok, msg)
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
+    def start_dubbing_install(self) -> bool:
+        if not self._begin_job("dubbing_install", "", "Installing Chatterbox Multilingual runtime..."):
+            return False
+
+        def _work() -> None:
+            ok = False
+            msg = "Cancelled."
+            try:
+                ok = bool(self._run_with_stdout_capture(dubbing_engine.install_dubbing_runtime))
+                msg = (
+                    "Chatterbox Multilingual runtime installed."
+                    if ok
+                    else ("Cancelled." if self._cancel_event.is_set() else "Dubbing runtime install failed.")
+                )
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg)
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
+    def start_dubbing_job(self, req: Dict[str, Any], is_preview: bool = False) -> bool:
+        jtype = "dubbing_preview" if is_preview else "dubbing_run"
+        movie = str(req.get("movie") or "")
+        label = "Generating 30s dub preview..." if is_preview else "Generating voice-cloned dub..."
+        if not self._begin_job(jtype, movie, label):
+            return False
+        if is_preview:
+            with self._lock:
+                self.dubbing_preview_wav = ""
+
+        def _work() -> None:
+            ok = False
+            msg = "Cancelled."
+            extra: Dict[str, Any] = {}
+            try:
+                res = self._run_with_stdout_capture(
+                    lambda: dubbing_engine.run_dubbing_pipeline(
+                        movie,
+                        target_lang=str(req.get("target_lang") or "en"),
+                        source_lang=str(req.get("source_lang") or "auto"),
+                        script_mode=str(req.get("script_mode") or "auto"),
+                        srt_path=req.get("srt_path") or None,
+                        subtitle_stream_index=req.get("subtitle_stream_index"),
+                        audio_track_index=int(req.get("audio_track_index") or 0),
+                        separator_engine=req.get("separator_engine") or None,
+                        whisper_model=req.get("whisper_model") or None,
+                        exaggeration=float(req.get("exaggeration", 0.5)),
+                        cfg_weight=float(req.get("cfg_weight", 0.3)),
+                        make_default=bool(req.get("make_default", True)),
+                        keep_original_audio=bool(req.get("keep_original_audio", True)),
+                        preview_start_sec=(
+                            float(req.get("preview_start_sec") or 0.0) if is_preview else None
+                        ),
+                        preview_duration_sec=float(req.get("preview_duration_sec") or 30.0),
+                    )
+                )
+                if isinstance(res, dict) and res.get("ok"):
+                    ok = True
+                    cues_n = int(res.get("cues_dubbed") or 0)
+                    if is_preview:
+                        p_wav = str(res.get("preview_wav") or "")
+                        with self._lock:
+                            self.dubbing_preview_wav = p_wav
+                        extra["dubbing_preview_wav"] = p_wav
+                        msg = f"Preview ready ({cues_n} cue(s) dubbed)."
+                    else:
+                        out_f = str(res.get("output_file") or "")
+                        with self._lock:
+                            self.output_file = out_f
+                        extra["output_file"] = out_f
+                        msg = f"Dubbed movie ready ({cues_n} cue(s))."
+                        cfg = load_settings_dict()
+                        send_discord_async(
+                            cfg.get("discord_webhook", ""),
+                            "MovieMuter Pro — Dubbing Complete",
+                            f"Dubbed **{os.path.basename(movie)}** ({cues_n} cue(s)).",
+                        )
+                else:
+                    msg = "Cancelled." if self._cancel_event.is_set() else "Dubbing failed — check console log."
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg, extra)
 
         self._worker_thread = threading.Thread(target=_work, daemon=True)
         self._worker_thread.start()

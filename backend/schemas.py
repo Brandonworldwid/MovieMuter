@@ -34,6 +34,12 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "vocal_separator_engine": "htdemucs",
     "surgical_phoneme_dip": False,
     "phoneme_dip_style": "phoneme_core",
+    "dubbing_python_path": "",
+    "dubbing_target_lang": "en",
+    "dubbing_exaggeration": 0.5,
+    "dubbing_cfg_weight": 0.3,
+    "dubbing_make_default": True,
+    "dubbing_keep_original_audio": True,
     "center_only_mute": False,
     "fast_htdemucs_gate": False,
     "mute_mode": "silence",
@@ -246,3 +252,21 @@ class ModelDownloadRequest(BaseModel):
 class ModelDeleteRequest(BaseModel):
     model_id: Optional[str] = None
     path: Optional[str] = None
+
+
+class DubbingRunRequest(BaseModel):
+    movie: str
+    target_lang: str = "en"
+    source_lang: str = "auto"
+    script_mode: str = "auto"
+    srt_path: Optional[str] = None
+    subtitle_stream_index: Optional[int] = None
+    audio_track_index: int = 0
+    separator_engine: Optional[str] = None
+    whisper_model: Optional[str] = None
+    exaggeration: float = Field(default=0.5, ge=0.0, le=1.0)
+    cfg_weight: float = Field(default=0.3, ge=0.0, le=1.0)
+    make_default: bool = True
+    keep_original_audio: bool = True
+    preview_start_sec: Optional[float] = Field(default=None, ge=0.0)
+    preview_duration_sec: float = Field(default=30.0, ge=5.0, le=120.0)

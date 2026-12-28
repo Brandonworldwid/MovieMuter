@@ -51,7 +51,7 @@ export interface MuteHit {
 
 export interface ModelCatalogItem {
   id: string
-  kind: 'whisper' | 'cinema_dnr' | 'music_vocal' | 'htdemucs' | 'aligner' | string
+  kind: 'whisper' | 'cinema_dnr' | 'music_vocal' | 'htdemucs' | 'aligner' | 'translator' | string
   engine_id?: string
   name: string
   repo_id: string
@@ -145,6 +145,7 @@ export interface JobState {
   last_error: string
   model_download?: ModelDownloadProgress | null
   benchmark_result?: BenchmarkResult | null
+  dubbing_preview_wav?: string
   logs: string[]
   watch_pending: number
 }
@@ -158,6 +159,33 @@ export interface PhonemeAlignerStatus {
   model_path?: string
   engine: string
   model_id: string
+}
+
+export interface DubbingLanguage {
+  code: string
+  name: string
+  iso3: string
+  flores: string
+}
+
+export interface DubbingRuntimeStatus {
+  available: boolean
+  runtime_installed: boolean
+  python_path: string
+  venv_dir: string
+  has_cuda: boolean
+  gpu_name?: string
+  nllb?: {
+    available: boolean
+    ct2_ready: boolean
+    model_installed: boolean
+    model_dir?: string
+    model_id: string
+    repo_id: string
+  }
+  active_separator_id?: string
+  active_separator_name?: string
+  separator_fallback_note?: string
 }
 
 export interface HealthInfo {
@@ -189,6 +217,7 @@ export interface HealthInfo {
     >
   }
   phoneme_aligner?: PhonemeAlignerStatus
+  dubbing?: DubbingRuntimeStatus
   busy: boolean
 }
 
@@ -197,6 +226,7 @@ export interface RuntimeStatus {
   cuda_dir: string
   htdemucs: HealthInfo['htdemucs']
   phoneme_aligner?: PhonemeAlignerStatus
+  dubbing?: DubbingRuntimeStatus
   separator_engines?: SeparatorEngineInfo[]
   whisper_models: { id: string; path: string; size_mb: number }[]
   hf_cache_dirs: string[]
@@ -223,6 +253,12 @@ export interface SettingsMap {
   vocal_separator_engine?: string
   surgical_phoneme_dip?: boolean
   phoneme_dip_style?: 'phoneme_core' | 'tight_word' | string
+  dubbing_python_path?: string
+  dubbing_target_lang?: string
+  dubbing_exaggeration?: number
+  dubbing_cfg_weight?: number
+  dubbing_make_default?: boolean
+  dubbing_keep_original_audio?: boolean
   center_only_mute: boolean
   fast_htdemucs_gate: boolean
   mute_mode: string

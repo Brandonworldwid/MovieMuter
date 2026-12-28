@@ -1538,6 +1538,175 @@ def run_mute_vocals(cfg):
         gc.collect()
 
 
+def _write_stereo_pcm16_wav(wf_out, arr_2ch):
+    import numpy as np
+
+    if arr_2ch.shape[1] == 0:
+        return
+    clipped = np.clip(arr_2ch.T, -1.0, 1.0)
+    pcm = (clipped * 32767.0).astype("<i2")
+    wf_out.writeframes(pcm.tobytes())
+
+
+def run_separate_stems(cfg):
+    """Export stereo 44.1 kHz dialogue_wav and accompaniment bed_wav (windowed optional)."""
+    import numpy as np
+    import torch
+
+    input_media = cfg["input_media"]
+    stream_index = int(cfg.get("stream_index", 0))
+    dialogue_wav = cfg["dialogue_wav"]
+    bed_wav = cfg["bed_wav"]
+    start_sec = cfg.get("start_sec")
+    end_sec = cfg.get("end_sec")
+    audio_start_time = cfg.get("audio_start_time")
+    total_duration = float(cfg.get("total_duration") or 0.0)
+    prog_lo, prog_hi = cfg.get("progress_range", [5, 35])
+    ffmpeg_exe = cfg.get("ffmpeg_path") or shutil.which("ffmpeg") or "ffmpeg"
+
+    sep = _load_separator(cfg)
+    dev = sep.device
+    model_sr = int(sep.sample_rate)
+    seg_samples = int(sep.segment_samples)
+    ovl_samples = min(44100, seg_samples // 6)
+    step_samples = seg_samples - ovl_samples
+    batch_size = _choose_batch_size(dev, sep.engine_id)
+    use_fp16 = dev.type == "cuda"
+
+    dec_cmd = [ffmpeg_exe, "-nostdin", "-protocol_whitelist", "file,pipe", "-v", "error", "-y"]
+    est_dur = total_duration
+    if start_sec is not None and float(start_sec) > 0:
+        dec_cmd.extend(["-ss", f"{float(start_sec):.3f}"])
+        if end_sec is None and total_duration > float(start_sec):
+            est_dur = total_duration - float(start_sec)
+    dec_cmd.extend(["-i", input_media])
+    if end_sec is not None:
+        s0 = max(0.0, float(start_sec or 0.0))
+        win_dur = max(0.1, float(end_sec) - s0)
+        dec_cmd.extend(["-t", f"{win_dur:.3f}"])
+        est_dur = win_dur
+    dec_cmd.extend([
+        "-map", f"0:a:{stream_index}",
+        "-vn", "-sn", "-dn",
+        "-af", _build_aresample_filter(None if start_sec else audio_start_time),
+        "-f", "f32le", "-acodec", "pcm_f32le", "-ar", str(model_sr), "-ac", "2", "pipe:1",
+    ])
+
+    d_stem, d_ext = os.path.splitext(dialogue_wav)
+    b_stem, b_ext = os.path.splitext(bed_wav)
+    tmp_dlg = f"{d_stem}.tmp{d_ext or '.wav'}"
+    tmp_bed = f"{b_stem}.tmp{b_ext or '.wav'}"
+    frame_bytes = 2 * 4
+    est_frames = int(est_dur * model_sr) if est_dur > 0 else 0
+    dec_proc = None
+    dec_err_drainer = None
+
+    def _read_f32_frames(stream, n_frames):
+        need = n_frames * frame_bytes
+        buf = bytearray()
+        while len(buf) < need:
+            piece = stream.read(need - len(buf))
+            if not piece:
+                break
+            buf.extend(piece)
+        usable = (len(buf) // frame_bytes) * frame_bytes
+        if usable <= 0:
+            return np.zeros((2, 0), dtype=np.float32)
+        return np.frombuffer(buf[:usable], dtype="<f4").reshape(-1, 2).T.copy()
+
+    print(f"{sep.display_name} stem export started (sr={model_sr}, batch={batch_size})...", flush=True)
+    try:
+        dec_proc = subprocess.Popen(
+            dec_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=SUBPROCESS_FLAGS
+        )
+        dec_err_drainer = _StderrDrainer(dec_proc.stderr)
+        fade_in = 0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, ovl_samples, dtype=np.float32))
+        fade_out = 1.0 - fade_in
+        prev_dlg_tail = None
+        prev_bed_tail = None
+        carry = np.zeros((2, 0), dtype=np.float32)
+        frames_done = 0
+        last_pct = -10
+
+        with wave.open(tmp_dlg, "wb") as wf_d, wave.open(tmp_bed, "wb") as wf_b:
+            for wf in (wf_d, wf_b):
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(model_sr)
+
+            eof = False
+            while not eof:
+                need = max(0, seg_samples - carry.shape[1])
+                raw = _read_f32_frames(dec_proc.stdout, need) if need > 0 else np.zeros((2, 0), dtype=np.float32)
+                if raw.shape[1] < need:
+                    eof = True
+                block = raw if carry.shape[1] == 0 else np.concatenate([carry, raw], axis=1)
+                valid_len = block.shape[1]
+                if valid_len == 0:
+                    break
+                inp = block if valid_len == seg_samples else np.pad(block, ((0, 0), (0, seg_samples - valid_len)))
+                voc, acc = sep.separate_batch([inp], use_fp16=use_fp16)[0]
+                voc = voc[:, :valid_len]
+                acc = acc[:, :valid_len]
+
+                if prev_dlg_tail is not None and prev_bed_tail is not None and valid_len >= ovl_samples:
+                    voc_ovl = prev_dlg_tail * fade_out + voc[:, :ovl_samples] * fade_in
+                    acc_ovl = prev_bed_tail * fade_out + acc[:, :ovl_samples] * fade_in
+                    _write_stereo_pcm16_wav(wf_d, voc_ovl)
+                    _write_stereo_pcm16_wav(wf_b, acc_ovl)
+                    body_start = ovl_samples
+                else:
+                    body_start = 0
+
+                if eof or valid_len <= ovl_samples:
+                    _write_stereo_pcm16_wav(wf_d, voc[:, body_start:])
+                    _write_stereo_pcm16_wav(wf_b, acc[:, body_start:])
+                    prev_dlg_tail = None
+                    prev_bed_tail = None
+                    carry = np.zeros((2, 0), dtype=np.float32)
+                else:
+                    body_end = valid_len - ovl_samples
+                    _write_stereo_pcm16_wav(wf_d, voc[:, body_start:body_end])
+                    _write_stereo_pcm16_wav(wf_b, acc[:, body_start:body_end])
+                    prev_dlg_tail = voc[:, body_end:].copy()
+                    prev_bed_tail = acc[:, body_end:].copy()
+                    carry = block[:, step_samples:].copy()
+
+                frames_done += valid_len if eof else step_samples
+                if est_frames > 0:
+                    pct = prog_lo + int(min(1.0, frames_done / float(est_frames)) * (prog_hi - prog_lo))
+                    if pct >= last_pct + 4:
+                        last_pct = pct
+                        print(f"[PROGRESS] {max(prog_lo, min(prog_hi, pct))}", flush=True)
+
+        rc = dec_proc.wait()
+        err_txt = dec_err_drainer.finish() if dec_err_drainer else ""
+        if rc != 0:
+            print(f"ERROR: Stem separation decode failed (code {rc}): {err_txt[-400:]}", flush=True)
+            return 1
+        os.replace(tmp_dlg, dialogue_wav)
+        os.replace(tmp_bed, bed_wav)
+        print(f"{sep.display_name} stem export complete.", flush=True)
+        return 0
+    finally:
+        if dec_proc is not None and dec_proc.poll() is None:
+            dec_proc.terminate()
+            try:
+                dec_proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                dec_proc.kill()
+        for tp in (tmp_dlg, tmp_bed):
+            if os.path.exists(tp):
+                try:
+                    os.remove(tp)
+                except OSError:
+                    pass
+        del sep
+        if dev.type == "cuda":
+            torch.cuda.empty_cache()
+        gc.collect()
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: demucs_worker.py <job_config.json>", flush=True)
@@ -1553,6 +1722,8 @@ def main():
         return run_extract_vocals_stream(cfg)
     if mode == "mute_vocals":
         return run_mute_vocals(cfg)
+    if mode == "separate_stems":
+        return run_separate_stems(cfg)
     print(f"ERROR: Unknown demucs_worker mode: {mode}", flush=True)
     return 2
 

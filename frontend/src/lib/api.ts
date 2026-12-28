@@ -82,6 +82,37 @@ export function getCensorPreviewUrl(params: {
   return `/api/audio/censor-preview?${qs.toString()}`
 }
 
+export function getDubbingPreviewUrl(previewPath: string): string {
+  const qs = new URLSearchParams({ path: previewPath })
+  const token = getAuthToken()
+  if (token) qs.set('token', token)
+  return `/api/dubbing/preview-audio?${qs.toString()}`
+}
+
+export const SEP_ENGINE_SHORT_LABELS: Record<string, string> = {
+  bandit_dnr: 'Cinema DnR (Bandit-64)',
+  dbs_tiger_dnr: 'Cinema DnR (DBS-TIGER)',
+  bs_roformer: 'BS-RoFormer',
+  mel_band_roformer: 'Mel-Band RoFormer',
+  htdemucs: 'HTDemucs AI',
+}
+
+const SEP_FALLBACK_ORDER = ['bandit_dnr', 'dbs_tiger_dnr', 'bs_roformer', 'mel_band_roformer', 'htdemucs']
+
+export function resolveSeparatorFallbackLabel(
+  requestedId: string,
+  activeId: string,
+  enginesMap: Record<string, { available?: boolean } | undefined>,
+): string {
+  const req = (requestedId || '').toLowerCase()
+  const act = (activeId || '').toLowerCase()
+  const candidates = Array.from(new Set([act, ...SEP_FALLBACK_ORDER])).filter((id) => id && id !== req)
+  for (const cid of candidates) {
+    if (enginesMap[cid]?.available) return SEP_ENGINE_SHORT_LABELS[cid] || cid
+  }
+  return SEP_ENGINE_SHORT_LABELS.htdemucs
+}
+
 export function connectEvents(onEvent: (evt: any) => void, onStatus?: (connected: boolean) => void): () => void {
   let ws: WebSocket | null = null
   let closed = false

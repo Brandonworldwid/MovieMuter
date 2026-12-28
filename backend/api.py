@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import cuda_manager
+import dubbing_engine
 import engine_shared
 import express_mode
 import main_muter
@@ -35,6 +36,7 @@ from backend.jobs import EventHub, JobManager, load_settings_dict, save_settings
 from backend.schemas import (
     AnalyzeRequest,
     DiscordTestRequest,
+    DubbingRunRequest,
     MediaProbeRequest,
     MediaServerTestRequest,
     ModelDeleteRequest,
@@ -271,6 +273,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "cuda_installed": cuda_manager.is_cuda_installed(),
             "htdemucs": demucs_st,
             "phoneme_aligner": phoneme_aligner.get_status(force_refresh=False),
+            "dubbing": dubbing_engine.get_dubbing_status(force_refresh=False),
             "busy": jobs.busy,
         }
 
@@ -282,6 +285,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "cuda_dir": cuda_manager.get_cuda_dir(),
             "htdemucs": demucs_st,
             "phoneme_aligner": phoneme_aligner.get_status(force_refresh=refresh),
+            "dubbing": dubbing_engine.get_dubbing_status(force_refresh=refresh),
             "separator_engines": vocal_separator.SEPARATOR_ENGINES,
             "whisper_models": _list_cached_whisper_models(),
             "hf_cache_dirs": engine_shared.get_whisper_cache_search_dirs(),
@@ -298,6 +302,52 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
         if not jobs.start_htdemucs_install():
             raise HTTPException(status_code=409, detail="Another job is currently running.")
         return {"started": True}
+
+    @app.get("/api/dubbing/languages")
+    def dubbing_languages():
+        return {"languages": list(dubbing_engine.SUPPORTED_LANGUAGES)}
+
+    @app.post("/api/dubbing/install")
+    def dubbing_install():
+        if not jobs.start_dubbing_install():
+            raise HTTPException(status_code=409, detail="Another job is currently running.")
+        return {"started": True}
+
+    @app.post("/api/dubbing/preview")
+    def dubbing_preview(req: DubbingRunRequest):
+        if not req.movie or not os.path.isfile(req.movie):
+            raise HTTPException(status_code=404, detail="Video file not found.")
+        payload = req.model_dump()
+        if payload.get("preview_start_sec") is None:
+            payload["preview_start_sec"] = 0.0
+        if not jobs.start_dubbing_job(payload, is_preview=True):
+            raise HTTPException(status_code=409, detail="Another job is currently running.")
+        return {"started": True}
+
+    @app.post("/api/dubbing/run")
+    def dubbing_run(req: DubbingRunRequest):
+        if not req.movie or not os.path.isfile(req.movie):
+            raise HTTPException(status_code=404, detail="Video file not found.")
+        if not jobs.start_dubbing_job(req.model_dump(), is_preview=False):
+            raise HTTPException(status_code=409, detail="Another job is currently running.")
+        return {"started": True}
+
+    @app.get("/api/dubbing/preview-audio")
+    def dubbing_preview_audio(path: str = Query("")):
+        raw = (path or "").strip()
+        if not raw or "\x00" in raw or not raw.lower().endswith(".wav"):
+            raise HTTPException(status_code=400, detail="Invalid preview audio path.")
+        root_real = os.path.realpath(dubbing_engine.get_dubbing_previews_dir())
+        target_real = os.path.realpath(raw)
+        try:
+            in_root = os.path.commonpath([root_real, target_real]) == root_real and target_real != root_real
+        except ValueError:
+            in_root = False
+        if not in_root:
+            raise HTTPException(status_code=400, detail="Preview path must stay inside dub_previews.")
+        if not os.path.isfile(target_real):
+            raise HTTPException(status_code=404, detail="Preview clip not found.")
+        return FileResponse(target_real, media_type="audio/wav")
 
     @app.get("/api/models/catalog")
     def models_catalog():

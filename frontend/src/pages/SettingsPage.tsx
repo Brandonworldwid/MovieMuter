@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { Toggle } from '../components/Toggle'
-import { api, nativePickFiles, nativePickFolder } from '../lib/api'
+import { api, nativePickFiles, nativePickFolder, resolveSeparatorFallbackLabel } from '../lib/api'
 import { useCensorPreview } from '../lib/audioPreview'
 import type {
   JobState,
@@ -948,9 +948,16 @@ export function SettingsPage({
                 {!selectedEngCached && selectedEng.id !== 'htdemucs' && (
                   <div className="pt-2 flex items-center justify-between gap-2 flex-wrap border-t border-[var(--border-subtle)]">
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      Not cached yet — falls back to HTDemucs until downloaded.
+                      Not cached yet — falls back to{' '}
+                      {resolveSeparatorFallbackLabel(
+                        selectedEng.id,
+                        activeSepId,
+                        engAvailMap
+                      )}{' '}
+                      until downloaded.
                     </span>
                     <button
+                      type="button"
                       disabled={job.busy}
                       onClick={() =>
                         api
@@ -1139,6 +1146,44 @@ export function SettingsPage({
                 )}
               </div>
 
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h2 className="text-sm font-semibold">Chatterbox Dubbing Runtime</h2>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Isolated dubbing_venv for 23-language zero-shot voice cloning
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                      runtime?.dubbing?.available
+                        ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                        : 'bg-[var(--warning)]/15 text-[var(--warning)]'
+                    }`}
+                  >
+                    {runtime?.dubbing?.available
+                      ? `Ready · ${runtime.dubbing.has_cuda ? 'CUDA' : 'CPU'}`
+                      : 'Not installed'}
+                  </span>
+                </div>
+                {!runtime?.dubbing?.available && (
+                  <button
+                    type="button"
+                    disabled={job.busy}
+                    onClick={() =>
+                      api
+                        .post('/api/dubbing/install')
+                        .catch((e: unknown) =>
+                          onToast(e instanceof Error ? e.message : 'Install failed', 'error')
+                        )
+                    }
+                    className="h-9 px-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Install dubbing_venv
+                  </button>
+                )}
+              </div>
+
               {/* Interactive Model & Cache Manager */}
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1175,7 +1220,7 @@ export function SettingsPage({
                   </p>
                 ) : (
                   <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
-                    {(['cinema_dnr', 'music_vocal', 'aligner', 'whisper', 'extra'] as const).map((group) => {
+                    {(['cinema_dnr', 'music_vocal', 'aligner', 'translator', 'whisper', 'extra'] as const).map((group) => {
                       const items: ModelCatalogItem[] =
                         group === 'extra'
                           ? catalog.extra_models
@@ -1190,9 +1235,11 @@ export function SettingsPage({
                             ? 'Music & Vocal Models'
                             : group === 'aligner'
                               ? 'Phoneme Alignment Models (CTC Forced Alignment)'
-                              : group === 'whisper'
-                                ? 'Whisper Speech Models'
-                                : 'Other Cached Models'
+                              : group === 'translator'
+                                ? 'Offline Translation Models (NLLB-200)'
+                                : group === 'whisper'
+                                  ? 'Whisper Speech Models'
+                                  : 'Other Cached Models'
                       return (
                         <div key={group} className="space-y-2">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -1214,6 +1261,7 @@ export function SettingsPage({
                             const canUse =
                               m.installed &&
                               group !== 'extra' &&
+                              m.kind !== 'translator' &&
                               m.id !== 'htdemucs_ft' &&
                               !isActiveWhisper &&
                               !isActiveSep &&
