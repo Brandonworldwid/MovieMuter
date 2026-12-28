@@ -50,6 +50,7 @@ jobs:
           python tests/test_sep_engines.py
           python tests/test_phoneme_aligner.py
           python tests/test_dubbing.py
+          python tests/test_scene_guard.py
           python tests/test_v3_regressions.py
           python tests/test_fuzzy_hardening.py
           python tests/test_v32_features.py --ci

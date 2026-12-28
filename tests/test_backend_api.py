@@ -412,6 +412,23 @@ def main():
             )
             check("dubbing_preview_missing_movie_404", r_dmiss.status_code == 404, f"status={r_dmiss.status_code}")
 
+            # 17. Visual Scene Guard endpoints and thumbnail traversal protection
+            r_sg_st = client.get("/api/scene-guard/status", headers=headers)
+            sg_st = r_sg_st.json() if r_sg_st.status_code == 200 else {}
+            check(
+                "scene_guard_status_ok",
+                r_sg_st.status_code == 200 and "models" in sg_st and "video_encoder" in sg_st,
+                str(sg_st),
+            )
+            r_sg_trav = client.get("/api/scene-guard/thumb/..%2Fsecret.jpg", headers=headers)
+            check("scene_guard_thumb_rejects_traversal", r_sg_trav.status_code in (400, 404), f"status={r_sg_trav.status_code}")
+            r_sg_miss = client.post(
+                "/api/scene-guard/scan",
+                headers=headers,
+                json={"video_path": os.path.join(work, "missing_scene.mkv")},
+            )
+            check("scene_guard_scan_missing_movie_404", r_sg_miss.status_code == 404, f"status={r_sg_miss.status_code}")
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)
