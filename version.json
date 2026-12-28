@@ -1,17 +1,15 @@
 {
-    "version": "4.1.0",
-    "release_date": "2026-12-27",
-    "notes": "Feature release adding Subtitle-Guided Express Mode, Two-Stage Turbo + large-v3 Sniper Pipeline, Interactive Model & Cache Manager with 15s Auto-Tune Benchmark, single-pass streaming clip extraction with unlimited Step 4 verification, distil-large-v3 support, Verify Studio cleaned-track fixes, and PolyForm Noncommercial 1.0.0 licensing.",
+    "version": "4.2.0",
+    "release_date": "2026-12-28",
+    "notes": "Feature release adding Multi-Engine Cinema DnR & RoFormer AI vocal separation, Surgical Phoneme Dip (20 ms MMS-300M CTC forced alignment), and direct Play/Stop censor effect & custom .WAV audition previews.",
     "improvements": [
-        "Added Subtitle-Guided 30-Second Express Mode to scan synced text subtitles first, extract only flagged audio windows, and fall back automatically when subtitles are missing, forced, or out of sync",
-        "Added Two-Stage Turbo + large-v3 Sniper Pipeline to run a fast large-v3-turbo full pass followed by targeted large-v3 refinement on hits, low-confidence words, and subtitle gaps",
-        "Added Interactive Model & Cache Manager under Settings -> AI & Runtimes with 1-click Whisper/HTDemucs downloads (live MB/s progress), cache deletion, and a 15-second Auto-Tune Hardware Benchmark",
-        "Replaced multi-batch filtergraph clip extraction with a single-pass streaming PCM extractor with early stop and removed the 60-clip ceiling in Step 4 verification",
-        "Added distil-large-v3 model support including First-Run Wizard selection, and added -vn -an -dn to embedded .srt extraction commands for faster demuxing",
-        "Updated project license to PolyForm Noncommercial 1.0.0"
+        "Added Multi-Engine Cinema DnR (Bandit-64 & DBS-TIGER 3-stem film/TV Dialogue/Music/SFX) and RoFormer (BS-RoFormer & Mel-Band RoFormer) vocal separation engines alongside HTDemucs with Pros/Cons and 'Best for...' model cards",
+        "Added Surgical Phoneme Dip powered by Meta's MMS-300M CTC Forced Aligner (pure .safetensors, 20 ms precision) with Phoneme Dip (vowel-core/root dip + strict full-word protection for sacred & 3-letter words) and Exact Word Snap modes",
+        "Added direct Play/Stop audition buttons for all built-in censor effects (Silence, Reverse, 350 Hz Muffle, 1 kHz Bleep, Soft Chime) and custom .WAV audio clips in Settings and MuterPage",
+        "Added MMS-300M Forced Aligner and Cinema DnR/RoFormer checkpoints to the Model & Cache Manager with live hf_xet MB/s download progress and shared-repo cleanup"
     ],
     "bug_fixes": [
-        "Fixed Verify Studio cleaned-clip previews requesting a missing audio stream when keep_other_audio_tracks is disabled by storing and honoring output_audio_track_index"
+        "Fixed soft_chime and custom_wav censor modes silently falling back to silence when selected directly instead of routing through the bleep synthesis/custom-WAV pipeline"
     ],
     "known_issues": []
 }
