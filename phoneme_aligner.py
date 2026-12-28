@@ -6,8 +6,19 @@ PyTorch or torchaudio installed in the main desktop process.
 
 from __future__ import annotations
 
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 import unicodedata
 from typing import Any
+
+import engine_shared
+import express_mode
+import vocal_separator
 
 MMS_REPO_ID = "MahmoudAshraf/mms-300m-1130-forced-aligner"
 MMS_REPO_FOLDER = "models--MahmoudAshraf--mms-300m-1130-forced-aligner"
@@ -293,3 +304,219 @@ def merge_refined_regions(
         "fallback": fallback,
         "avg_saved_ms": round(saved_ms / aligned, 1) if aligned else 0.0,
     }
+
+
+def find_mms_fa_model() -> dict[str, Any]:
+    """Locate a locally cached MMS-300M Forced Aligner safetensors checkpoint."""
+    dirs = vocal_separator.get_htdemucs_cache_search_dirs() + engine_shared.get_whisper_cache_search_dirs()
+    seen: set[str] = set()
+    for d in dirs:
+        if not d:
+            continue
+        key = os.path.normcase(os.path.abspath(d))
+        if key in seen:
+            continue
+        seen.add(key)
+        hits = sorted(glob.glob(os.path.join(d, MMS_REPO_FOLDER, "snapshots", "*", "model.safetensors")))
+        if hits:
+            return {"available": True, "model_path": hits[0], "format": "safetensors"}
+    return {"available": False, "model_path": None, "format": None}
+
+
+def get_status(force_refresh: bool = False) -> dict[str, Any]:
+    """Return readiness status for MMS-300M CTC forced alignment."""
+    st = vocal_separator.get_status(force_refresh=force_refresh)
+    rt_ok = bool(st.get("available") and st.get("python_path"))
+    model_info = find_mms_fa_model()
+    return {
+        "available": bool(rt_ok and model_info["available"]),
+        "runtime_ready": rt_ok,
+        "model_installed": bool(model_info["available"]),
+        "has_cuda": bool(st.get("has_cuda")),
+        "gpu_name": st.get("gpu_name") or "",
+        "model_path": model_info.get("model_path") or "",
+        "engine": "mms_fa_300m",
+        "model_id": "mms_fa_aligner",
+    }
+
+
+def _get_worker_script_path() -> str:
+    """Locate phoneme_aligner_worker.py in dev mode or PyInstaller frozen bundle."""
+    candidates: list[str] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.extend([
+            os.path.join(meipass, "workers", "phoneme_aligner_worker.py"),
+            os.path.join(meipass, "phoneme_aligner_worker.py"),
+        ])
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(sys.executable)
+        candidates.extend([
+            os.path.join(exe_dir, "_internal", "workers", "phoneme_aligner_worker.py"),
+            os.path.join(exe_dir, "workers", "phoneme_aligner_worker.py"),
+            os.path.join(exe_dir, "phoneme_aligner_worker.py"),
+        ])
+    candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phoneme_aligner_worker.py"))
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return candidates[-1]
+
+
+def _merge_extraction_windows(tasks: list[dict[str, Any]]) -> list[tuple[float, float]]:
+    """Merge overlapping clip windows into disjoint intervals for one-pass extraction."""
+    raw = sorted(((t["clip_start"], t["clip_end"]) for t in tasks), key=lambda r: (r[0], r[1]))
+    if not raw:
+        return []
+    merged: list[list[float]] = [[raw[0][0], raw[0][1]]]
+    for s, e in raw[1:]:
+        if s <= merged[-1][1] + 0.10:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return [(s, e) for s, e in merged]
+
+
+def _map_tasks_to_wav(tasks: list[dict[str, Any]], clip_map: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Attach exact concatenated WAV offsets to each alignment task."""
+    mapped: list[dict[str, Any]] = []
+    for task in tasks:
+        cs, ce = task["clip_start"], task["clip_end"]
+        for entry in clip_map:
+            es, ee = float(entry["orig_start"]), float(entry["orig_end"])
+            if cs >= (es - 0.02) and ce <= (ee + 0.02):
+                concat_s = float(entry["concat_start"])
+                wav_s = concat_s + max(0.0, cs - es)
+                wav_e = concat_s + min(ee - es, ce - es)
+                if wav_e > wav_s + 0.05:
+                    mapped.append({**task, "wav_start": round(wav_s, 4), "wav_end": round(wav_e, 4)})
+                break
+    return mapped
+
+
+def _run_align_worker(python_path: str, worker_script: str, cfg_path: str) -> int:
+    """Spawn the isolated MMS-300M worker with cooperative cancel support."""
+    proc = subprocess.Popen(
+        [python_path, "-P", worker_script, cfg_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+        env=vocal_separator._clean_subprocess_env(),
+        creationflags=engine_shared.SUBPROCESS_FLAGS,
+    )
+    engine_shared.register_active_process(proc)
+    try:
+        if proc.stdout is not None:
+            for line in proc.stdout:
+                print(line, end="", flush=True)
+        return proc.wait()
+    finally:
+        engine_shared.clear_active_process(proc)
+
+
+def refine_mute_regions_with_ctc(
+    media_path: str,
+    words_data: list[dict[str, Any]],
+    mute_regions: list[tuple[float, float, str]],
+    *,
+    stream_index: int = 0,
+    total_duration: float = 0.0,
+    style: str = "phoneme_core",
+    audio_start_time: float | None = None,
+    isolate_center: bool = False,
+    progress_range: tuple[int, int] | None = None,
+) -> tuple[list[tuple[float, float, str]], dict[str, Any]]:
+    """Refine mute regions to 20 ms CTC phoneme boundaries via isolated worker."""
+    total = len(mute_regions or [])
+    if not mute_regions or not media_path or not os.path.isfile(media_path):
+        return mute_regions, {"skipped": "no_input", "aligned": 0, "total": total}
+
+    status = get_status()
+    if not status["runtime_ready"]:
+        print("INFO: Surgical Phoneme Dip skipped — PyTorch AI runtime not installed.", flush=True)
+        return mute_regions, {"skipped": "no_runtime", "aligned": 0, "total": total}
+    if not status["model_installed"]:
+        print(
+            "INFO: Surgical Phoneme Dip skipped — download MMS-300M Forced Aligner "
+            "in Settings → AI & Runtimes to enable 20 ms alignment.",
+            flush=True,
+        )
+        return mute_regions, {"skipped": "no_model", "aligned": 0, "total": total}
+
+    tasks = build_alignment_tasks(words_data, mute_regions, total_duration=total_duration)
+    if not tasks:
+        return mute_regions, {"skipped": "no_tasks", "aligned": 0, "total": total}
+
+    vs_status = vocal_separator.get_status()
+    worker_script = _get_worker_script_path()
+    if not os.path.isfile(worker_script):
+        return mute_regions, {"skipped": "no_worker", "aligned": 0, "total": total}
+
+    work_dir = tempfile.mkdtemp(prefix="mm_ctc_align_")
+    try:
+        clips_wav = os.path.join(work_dir, "align_clips.wav")
+        ok, clip_map = express_mode.extract_express_clips_wav(
+            media_path,
+            clips_wav,
+            _merge_extraction_windows(tasks),
+            stream_index=stream_index,
+            stereo_for_demucs=False,
+            isolate_center=isolate_center,
+            dialogue_boost=False,
+            audio_start_time=audio_start_time,
+            gap_sec=0.25,
+        )
+        if engine_shared.is_cancelled() or not ok or not clip_map:
+            return mute_regions, {"skipped": "extract_failed", "aligned": 0, "total": total}
+
+        mapped_tasks = _map_tasks_to_wav(tasks, clip_map)
+        if not mapped_tasks:
+            return mute_regions, {"skipped": "map_failed", "aligned": 0, "total": total}
+
+        cfg_path = os.path.join(work_dir, "align_job.json")
+        out_json = os.path.join(work_dir, "align_out.json")
+        job_cfg = {
+            "wav_path": clips_wav,
+            "model_path": status["model_path"],
+            "device": "auto",
+            "tasks": mapped_tasks,
+            "output_json": out_json,
+            "progress_range": list(progress_range) if progress_range else None,
+        }
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(job_cfg, f)
+
+        rc = _run_align_worker(vs_status["python_path"], worker_script, cfg_path)
+        if engine_shared.is_cancelled() or rc != 0 or not os.path.isfile(out_json):
+            print("WARNING: Surgical Phoneme Dip worker failed; keeping standard mute timing.", flush=True)
+            return mute_regions, {"skipped": "worker_failed", "aligned": 0, "total": total}
+
+        with open(out_json, "r", encoding="utf-8") as f:
+            raw_out = json.load(f)
+
+        dip_style = normalize_dip_style(style)
+        refined_by_idx: dict[int, tuple[float, float]] = {}
+        for res_item in raw_out.get("results", []):
+            span = select_phrase_dip_span(
+                list(res_item.get("words") or []),
+                list(res_item.get("target_indices") or []),
+                style=dip_style,
+            )
+            if span is not None:
+                refined_by_idx[int(res_item["region_index"])] = span
+
+        updated, stats = merge_refined_regions(mute_regions, refined_by_idx)
+        print(
+            f"INFO: Surgical Phoneme Dip (MMS-300M CTC, {dip_style}) refined "
+            f"{stats['aligned']}/{stats['total']} mute(s), avg saved {stats['avg_saved_ms']} ms/mute.",
+            flush=True,
+        )
+        return updated, stats
+    except Exception as exc:
+        print(f"WARNING: Surgical Phoneme Dip error ({exc}); keeping standard mute timing.", flush=True)
+        return mute_regions, {"skipped": "error", "aligned": 0, "total": total}
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
