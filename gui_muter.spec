@@ -102,6 +102,8 @@ a = Analysis(
         'dubbing_engine',
         'nllb_translator',
         'scene_guard_detectors',
+        'scene_guard_engine',
+        'scene_guard_render',
         'scene_guard_worker',
         'update_checker',
         'smart_renamer',
