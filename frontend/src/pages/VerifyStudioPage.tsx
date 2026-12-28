@@ -324,6 +324,7 @@ export function VerifyStudioPage({
                 </select>
               )}
               <button
+                type="button"
                 disabled={!moviePath}
                 onClick={() => approveItem(moviePath)}
                 className="h-10 px-4 inline-flex items-center gap-2 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
@@ -332,6 +333,7 @@ export function VerifyStudioPage({
                 Approve
               </button>
               <button
+                type="button"
                 disabled={!moviePath || mutes.length === 0}
                 onClick={() =>
                   onReapplyMutes(moviePath, mutes, {
@@ -355,6 +357,7 @@ export function VerifyStudioPage({
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Mute Hits ({mutes.length})</h2>
               <button
+                type="button"
                 onClick={refreshQueue}
                 className="text-xs text-[var(--accent)] hover:underline cursor-pointer"
               >
@@ -442,6 +445,7 @@ export function VerifyStudioPage({
                 {/* Prominent A/B Switch */}
                 <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1">
                   <button
+                    type="button"
                     onClick={() => setSource('clean')}
                     className={`h-8 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       source === 'clean'
@@ -452,6 +456,7 @@ export function VerifyStudioPage({
                     Cleaned
                   </button>
                   <button
+                    type="button"
                     onClick={() => setSource('orig')}
                     className={`h-8 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       source === 'orig'
@@ -530,6 +535,7 @@ export function VerifyStudioPage({
               <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
                     disabled={selectedIdx <= 0}
                     className="h-10 w-10 inline-flex items-center justify-center rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
@@ -538,6 +544,7 @@ export function VerifyStudioPage({
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => wsRef.current?.playPause()}
                     disabled={!selectedHit}
                     className="h-10 px-5 flex items-center gap-2 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
@@ -546,6 +553,7 @@ export function VerifyStudioPage({
                     {playing ? 'Pause' : 'Play Clip'}
                   </button>
                   <button
+                    type="button"
                     onClick={() => setSelectedIdx((i) => Math.min(mutes.length - 1, i + 1))}
                     disabled={selectedIdx >= mutes.length - 1}
                     className="h-10 w-10 inline-flex items-center justify-center rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
@@ -605,6 +613,7 @@ export function VerifyStudioPage({
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
               <div className="inline-flex rounded-xl bg-[var(--bg-elevated)] p-1 border border-[var(--border-subtle)] gap-1">
                 <button
+                  type="button"
                   onClick={() => setToolTab('search')}
                   className={`flex items-center gap-2 h-9 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     toolTab === 'search'
@@ -616,6 +625,7 @@ export function VerifyStudioPage({
                   Search Full Transcript
                 </button>
                 <button
+                  type="button"
                   onClick={() => setToolTab('manual')}
                   className={`flex items-center gap-2 h-9 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
                     toolTab === 'manual'
@@ -640,6 +650,7 @@ export function VerifyStudioPage({
                       className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3.5 text-sm"
                     />
                     <button
+                      type="button"
                       disabled={!moviePath || searching}
                       onClick={runTranscriptSearch}
                       className="h-10 px-5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 cursor-pointer"
@@ -668,6 +679,7 @@ export function VerifyStudioPage({
                             </div>
                           </div>
                           <button
+                            type="button"
                             onClick={() =>
                               addMuteHit({
                                 word: h.word,
@@ -718,6 +730,7 @@ export function VerifyStudioPage({
                     />
                   </label>
                   <button
+                    type="button"
                     onClick={() => {
                       const s = parseFloat(manualStart)
                       const en = parseFloat(manualEnd)

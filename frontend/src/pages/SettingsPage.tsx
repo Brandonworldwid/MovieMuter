@@ -187,6 +187,7 @@ export function SettingsPage({
                 </span>
               )}
               <button
+                type="button"
                 disabled={saving}
                 onClick={handleSave}
                 className="h-10 px-5 flex items-center gap-2 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 disabled:opacity-50 cursor-pointer"
@@ -209,6 +210,7 @@ export function SettingsPage({
             ] as const
           ).map(([id, label, Icon]) => (
             <button
+              type="button"
               key={id}
               onClick={() => setTab(id)}
               className={`h-9 flex items-center gap-2 px-4 rounded-lg text-xs font-semibold transition cursor-pointer ${
@@ -253,6 +255,7 @@ export function SettingsPage({
                       >
                         {n}
                         <button
+                          type="button"
                           onClick={() => onDeletePreset(n)}
                           className="text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                           title={`Delete ${n}`}
@@ -665,6 +668,7 @@ export function SettingsPage({
                   className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                 />
                 <button
+                  type="button"
                   onClick={async () => {
                     const d = await nativePickFolder()
                     if (d) setField('audio_backup_dir', d)
@@ -843,6 +847,7 @@ export function SettingsPage({
                     className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                   />
                   <button
+                    type="button"
                     onClick={async () => {
                       const d = await nativePickFolder()
                       if (d) setField('model_cache_dir', d)
@@ -861,6 +866,7 @@ export function SettingsPage({
                     className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                   />
                   <button
+                    type="button"
                     onClick={async () => {
                       const d = await nativePickFolder()
                       if (d) setField('htdemucs_cache_dir', d)
@@ -974,6 +980,7 @@ export function SettingsPage({
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold">GPU & Vocal AI Runtimes</h2>
                   <button
+                    type="button"
                     onClick={onRefreshRuntime}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
                   >
@@ -994,6 +1001,7 @@ export function SettingsPage({
                     </span>
                   ) : (
                     <button
+                      type="button"
                       disabled={job.busy}
                       onClick={onInstallCuda}
                       className="h-9 px-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
@@ -1018,6 +1026,7 @@ export function SettingsPage({
                     </span>
                   ) : (
                     <button
+                      type="button"
                       disabled={job.busy}
                       onClick={onInstallDemucs}
                       className="h-9 px-4 inline-flex items-center gap-1.5 rounded-xl bg-[#7e22ce] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
@@ -1042,6 +1051,7 @@ export function SettingsPage({
                   </div>
                   {job.busy && job.job_type === 'benchmark' ? (
                     <button
+                      type="button"
                       onClick={onCancel}
                       className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[var(--danger)] text-white text-xs font-semibold cursor-pointer"
                     >
@@ -1049,6 +1059,7 @@ export function SettingsPage({
                     </button>
                   ) : (
                     <button
+                      type="button"
                       disabled={job.busy}
                       onClick={() =>
                         api
@@ -1126,6 +1137,7 @@ export function SettingsPage({
                     )}
 
                     <button
+                      type="button"
                       disabled={job.busy}
                       onClick={async () => {
                         const rec = job.benchmark_result?.recommended || {}
@@ -1199,6 +1211,7 @@ export function SettingsPage({
                     )}
                   </div>
                   <button
+                    type="button"
                     onClick={() => {
                       refreshCatalog()
                       onRefreshRuntime()
@@ -1345,6 +1358,7 @@ export function SettingsPage({
                                     )}
                                     {isDl ? (
                                       <button
+                                        type="button"
                                         onClick={onCancel}
                                         className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[var(--danger)] text-white text-xs font-semibold cursor-pointer"
                                       >
@@ -1352,6 +1366,7 @@ export function SettingsPage({
                                       </button>
                                     ) : m.installed ? (
                                       <button
+                                        type="button"
                                         disabled={job.busy || deletingId === (m.path || m.id)}
                                         onClick={async () => {
                                           const key = m.path || m.id
@@ -1383,6 +1398,7 @@ export function SettingsPage({
                                       </button>
                                     ) : (
                                       <button
+                                        type="button"
                                         disabled={job.busy}
                                         onClick={() =>
                                           api
@@ -1456,6 +1472,7 @@ export function SettingsPage({
                   className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                 />
                 <button
+                  type="button"
                   onClick={async () => {
                     const d = await nativePickFolder()
                     if (d) setField('watch_folder', d)
@@ -1473,6 +1490,7 @@ export function SettingsPage({
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={onCheckUpdates}
                   className="h-10 px-4 rounded-xl bg-[var(--accent)] text-white text-sm font-semibold hover:bg-[var(--accent-hover)] cursor-pointer"
                 >
@@ -1502,6 +1520,7 @@ export function SettingsPage({
                       className="w-40 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                     />
                     <button
+                      type="button"
                       onClick={() => testServer('plex')}
                       className="h-10 px-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-sm font-medium cursor-pointer"
                     >
@@ -1528,6 +1547,7 @@ export function SettingsPage({
                       className="w-40 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                     />
                     <button
+                      type="button"
                       onClick={() => testServer('jellyfin')}
                       className="h-10 px-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-sm font-medium cursor-pointer"
                     >
@@ -1547,6 +1567,7 @@ export function SettingsPage({
                       className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                     />
                     <button
+                      type="button"
                       onClick={testDiscord}
                       className="h-10 px-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-sm font-medium cursor-pointer"
                     >
