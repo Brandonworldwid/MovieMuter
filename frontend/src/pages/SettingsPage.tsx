@@ -342,31 +342,26 @@ export function SettingsPage({
                     return (
                       <div
                         key={val}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setField('mute_mode', val)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            setField('mute_mode', val)
-                          }
-                        }}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
                           selected
                             ? 'border-[var(--accent)] bg-[var(--accent)]/12'
                             : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
                         }`}
                       >
-                        <div className="min-w-0">
+                        <button
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setField('mute_mode', val)}
+                          className="min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-lg"
+                        >
                           <div className="text-[12.5px] font-semibold truncate">{label}</div>
                           <div className="text-[10.5px] text-[var(--text-muted)] truncate">{hint}</div>
-                        </div>
+                        </button>
                         <button
                           type="button"
                           title={isPlaying ? `Stop ${label} preview` : `Play ${label} preview`}
                           aria-label={isPlaying ? `Stop ${label} preview` : `Play ${label} preview`}
-                          onClick={(e) => {
-                            e.stopPropagation()
+                          onClick={() => {
                             handlePreviewEffect(pKey, val, {
                               bleepStyle: val === 'bleep' ? '1000hz' : draft.bleep_style,
                               customWav: val === 'custom_wav' ? draft.custom_bleep_wav : undefined,
@@ -1071,7 +1066,7 @@ export function SettingsPage({
                   <div className="space-y-1.5">
                     <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                       <div
-                        className="h-full bg-[var(--accent)] transition-all duration-300"
+                        className="h-full bg-[var(--accent)] transition-[width] duration-300"
                         style={{ width: `${Math.max(5, job.progress)}%` }}
                       />
                     </div>
@@ -1406,7 +1401,7 @@ export function SettingsPage({
                                   <div className="space-y-1">
                                     <div className="h-2 rounded-full bg-black/40 overflow-hidden">
                                       <div
-                                        className="h-full bg-[var(--accent)] transition-all duration-200"
+                                        className="h-full bg-[var(--accent)] transition-[width] duration-200"
                                         style={{ width: `${Math.max(2, dl?.pct ?? job.progress)}%` }}
                                       />
                                     </div>

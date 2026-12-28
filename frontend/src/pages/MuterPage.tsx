@@ -858,7 +858,7 @@ export function MuterPage({
               <div className="space-y-2">
                 <div className="h-3 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-300 ${
+                    className={`h-full rounded-full transition-[width] duration-300 ${
                       job.busy
                         ? 'bg-[var(--accent)]'
                         : job.output_file

@@ -259,8 +259,10 @@ export function RenamerPage({ onToast }: RenamerPageProps) {
                 />
               )}
               <button
+                type="button"
                 disabled={busy}
                 onClick={doSearch}
+                aria-label="Search titles"
                 className="h-10 w-11 inline-flex items-center justify-center rounded-xl bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
                 title="Search"
               >
