@@ -1,16 +1,17 @@
 {
-    "version": "4.3.0",
-    "release_date": "2026-12-28",
-    "notes": "Feature release adding Local AI Voice-Clone Dubbing Studio (23 languages, offline NLLB-200 + Chatterbox zero-shot cloning), dynamic active-model separator fallback, and full v4.3 engineering & WCAG 2.2 AA polish.",
+    "version": "4.4.0",
+    "release_date": "2026-12-29",
+    "notes": "Feature release adding Visual Scene Guard (offline nudity, violence/gore, and WCAG strobe detection with privacy-blurred review and fast single-pass blur/blackout/cut/EDL export) and Trailer Studio (zero-download 3-act Auto Movie Trailer Generator with pacing styles, Spoiler-Safe Guard, synthesized SFX, title cards, ducked music, and editable storyboard).",
     "improvements": [
-        "Added Local AI Voice-Clone Dubbing Studio (DubbingPage, dubbing_engine.py, dubbing_worker.py) with isolated dubbing_venv running Chatterbox Multilingual TTS for 30s previews and full-movie lossless (-c:v copy) remuxing",
-        "Added offline any-to-any NLLB-200 (nllb-200-distilled-600M-ct2-int8) translator covering all 23 Chatterbox languages, integrated into the Model & Cache Manager",
-        "Added dynamic active-model-first vocal separator fallback that prefers your active cached model instead of hardcoding HTDemucs, displaying the resolved fallback dynamically across backend and UI",
-        "Completed WCAG 2.2 AA accessibility and JS/TS polish (semantic sibling buttons, explicit type='button', aria-labels, and 60s AbortSignal.timeout on API fetches) alongside modular SettingsPage decomposition, backend/routes_tools.py extraction, and zero circular imports"
+        "Added Visual Scene Guard (SceneGuardPage, scene_guard_*.py, routes_scene_guard.py) with NudeNet v3 ONNX (320n/640m), ViT violence INT8, and deterministic ITU-R BT.1702 / WCAG 2.3.1 strobe flash detection",
+        "Added privacy-blurred scene review cards with explicit Peek/Hide toggle and per-scene Smart Box Blur, Full-Frame Blur, Blackout+Mute, Cut/Skip (with automatic sidecar .srt timestamp shifting), and lossless EDL/MKV chapter export",
+        "Added Trailer Studio (TrailerPage, trailer_planner.py, trailer_engine.py, trailer_render.py, routes_trailer.py) with zero extra model downloads, 3 Hollywood pacing styles (Epic Action, Dramatic Story, Fast Teaser), and 30s-120s lengths",
+        "Added 85% Spoiler-Safe Guard, Whisper/subtitle dialogue hook scoring, pure-Python 48 kHz synthesized cinematic SFX (boom, riser, whoosh), UTF-8 textfile fade-to-black title cards, optional sidechain-ducked background music bed, and an editable clip storyboard with thumbnails"
     ],
     "bug_fixes": [
-        "Eliminated circular import cycle between express_mode, step3_mute, and phoneme_aligner via leaf module audio_clip_extractor.py",
-        "Fixed nested interactive button semantics in Settings mute-mode cards and Verify Studio hit list items"
+        "Eliminated mixed-codec MKV concat freeze frames and timestamp drift in Scene Guard by switching to single-pass NVENC/x264 encoding with an O(1) shared downscale-upscale blurred stream",
+        "Added rotation-metadata width/height swapping and aspect-preserving portrait scan sizing in Scene Guard, plus live FFmpeg -progress pipe:1 progress streaming",
+        "Moved Trailer Studio clip trimming to filter-graph trim/atrim + setpts/asetpts before fade/afade for frame-exact cuts and clean silent-video rendering"
     ],
     "known_issues": []
 }
