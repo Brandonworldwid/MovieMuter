@@ -128,6 +128,7 @@ def _build_video_clip_segment(
     pre = max(0.0, start - 2.0)
     rem = start - pre
     vf = (
+        f"trim=start={rem:.3f}:duration={dur:.3f},setpts=PTS-STARTPTS,"
         f"scale={cw}:{ch}:force_original_aspect_ratio=decrease,"
         f"pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p"
     )
@@ -137,14 +138,18 @@ def _build_video_clip_segment(
 
     cmd = [engine_shared.resolve_ffmpeg(), "-nostdin", "-v", "error", "-y", "-ss", f"{pre:.3f}", "-i", video_path]
     if not has_audio:
-        cmd += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-    cmd += ["-ss", f"{rem:.3f}", "-t", f"{dur:.3f}", "-map", "0:v:0"]
+        cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+    cmd += ["-t", f"{dur:.3f}", "-map", "0:v:0"]
     if has_audio:
-        af = f"afade=t=in:st=0:d=0.05,afade=t=out:st={max(0.0, dur - 0.06):.3f}:d=0.06,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+        af = (
+            f"atrim=start={rem:.3f}:duration={dur:.3f},asetpts=PTS-STARTPTS,"
+            f"afade=t=in:st=0:d=0.05,afade=t=out:st={max(0.0, dur - 0.06):.3f}:d=0.06,"
+            f"aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+        )
         cmd += ["-map", "0:a:0", "-af", af]
     else:
-        cmd += ["-map", "1:a:0"]
-    cmd += ["-vf", vf, *enc_flags, "-r", "30", "-fps_mode", "cfr", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-shortest", out_path]
+        cmd += ["-map", "1:a:0", "-af", f"atrim=0:{dur:.3f},asetpts=PTS-STARTPTS"]
+    cmd += ["-vf", vf, *enc_flags, "-r", "30", "-fps_mode", "cfr", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", out_path]
     res = scene_guard_render._run_ffmpeg(cmd, timeout=300)
     return res.returncode == 0 and os.path.isfile(out_path), res.stderr
 
