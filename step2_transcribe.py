@@ -354,6 +354,18 @@ if __name__ == "__main__":
             os._exit(0)
         sys.exit(_bm_code)
 
+    if len(sys.argv) >= 3 and sys.argv[1] == "--translate-nllb":
+        import nllb_translator
+        _tr_code = nllb_translator.run_cli_worker(sys.argv[2])
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        if _tr_code == 0:
+            os._exit(0)
+        sys.exit(_tr_code)
+
     # Called as a subprocess:
     # python step2_transcribe.py <audio_path> <output_json> [device] [model_name] [extraction_mode]
     _audio = sys.argv[1] if len(sys.argv) > 1 else "temp_audio.wav"

@@ -280,6 +280,32 @@ MODEL_CATALOG = [
             "1.2 GB download; requires the PyTorch AI runtime (CUDA recommended)",
         ],
     },
+    {
+        "id": "nllb_200_600m_ct2",
+        "kind": "translator",
+        "name": "NLLB-200 Distilled 600M (INT8)",
+        "repo_id": "JustFrederik/nllb-200-distilled-600M-ct2-int8",
+        "allow_patterns": [
+            "model.bin",
+            "tokenizer.json",
+            "config.json",
+            "shared_vocabulary.txt",
+            "special_tokens_map.json",
+            "tokenizer_config.json",
+        ],
+        "marker": "model.bin",
+        "est_size_mb": 615,
+        "benchmark": "INT8 CTranslate2 · 615 MB · 200 languages",
+        "recommended_for": "Offline Any-to-Any Dubbing Script Translation",
+        "description": "Fast offline neural translator covering all 23 Chatterbox languages",
+        "pros": [
+            "Runs completely offline inside CTranslate2 (zero PyTorch required)",
+            "Translates between any pair of supported dubbing languages",
+        ],
+        "cons": [
+            "615 MB download; literal subtitle lines may run slightly longer than speech",
+        ],
+    },
 ]
 
 
@@ -288,7 +314,7 @@ def _hf_repo_folder_name(repo_id):
 
 
 _SEP_KINDS = {"htdemucs", "cinema_dnr", "music_vocal", "aligner"}
-_EXTRA_NAME_KEYWORDS = ("whisper", "demucs", "bandit", "tiger", "roformer", "dnr", "mms", "aligner")
+_EXTRA_NAME_KEYWORDS = ("whisper", "demucs", "bandit", "tiger", "roformer", "dnr", "mms", "aligner", "nllb")
 
 
 def _get_catalog_repo_folders():
