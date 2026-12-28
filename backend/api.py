@@ -182,6 +182,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
             "cuda_installed": cuda_manager.is_cuda_installed(),
             "cuda_dir": cuda_manager.get_cuda_dir(),
             "htdemucs": demucs_st,
+            "separator_engines": vocal_separator.SEPARATOR_ENGINES,
             "whisper_models": _list_cached_whisper_models(),
             "hf_cache_dirs": engine_shared.get_whisper_cache_search_dirs(),
         }
