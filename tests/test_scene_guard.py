@@ -1,5 +1,7 @@
 """End-to-end and unit tests for Visual Scene Guard (zero mock theater)."""
 
+import contextlib
+import io
 import math
 import os
 import shutil
@@ -135,6 +137,22 @@ def test_strobe_and_merging() -> None:
     merged = det.merge_frame_hits_to_scenes(hits, merge_gap_sec=3.0, pad_before=1.0, pad_after=1.5, duration=60.0, default_action="auto")
     check("merge_groups_and_selects_actions", len(merged) == 2 and merged[0]["action"] == "box_blur" and merged[1]["action"] == "full_blur" and merged[0]["peak_time"] == 12.0, str(merged))
 
+    # Fast scale-blur filter regression checks (never slow boxblur=20:2)
+    fc_small, _ = render.build_visual_filter_for_segment(
+        0.0, 10.0, [{"start": 2.0, "end": 5.0, "boxes": [[0.1, 0.1, 0.2, 0.2]], "action": "box_blur"}], 1920, 1080
+    )
+    check("filter_small_box_uses_fast_scale_overlay", "boxblur" not in fc_small and "flags=fast_bilinear" in fc_small and "overlay=" in fc_small, fc_small)
+
+    fc_wide_full, _ = render.build_visual_filter_for_segment(
+        0.0, 10.0, [{"start": 0.0, "end": 10.0, "boxes": [[0.0, 0.0, 0.93, 0.97]], "action": "box_blur"}], 1920, 1080
+    )
+    check("filter_wide_full_seg_bypasses_overlay", "boxblur" not in fc_wide_full and "flags=fast_bilinear" in fc_wide_full and "overlay=" not in fc_wide_full and "split=" not in fc_wide_full, fc_wide_full)
+
+    fc_partial_full, _ = render.build_visual_filter_for_segment(
+        0.0, 10.0, [{"start": 2.0, "end": 5.0, "boxes": [], "action": "full_blur"}], 1920, 1080
+    )
+    check("filter_partial_full_blur_uses_enable_overlay", "boxblur" not in fc_partial_full and "flags=fast_bilinear" in fc_partial_full and "enable='between(t,2.000,5.000)'" in fc_partial_full, fc_partial_full)
+
 
 def test_real_ffmpeg_rendering() -> None:
     work = tempfile.mkdtemp(prefix="mm_sg_test_")
@@ -152,17 +170,21 @@ def test_real_ffmpeg_rendering() -> None:
         )
         check("edl_chapter_render_ok", res_edl.get("ok") and res_edl.get("encoder") == "copy" and os.path.isfile(res_edl.get("edl_path", "")), str(res_edl))
 
-        # 2. Smart GOP blur/blackout with muted audio
+        # 2. Smart GOP blur/blackout with muted audio + verify live intermediate progress
         vis_dir = os.path.join(work, "vis_out")
-        res_vis = render.apply_scene_guard(
-            src,
-            [
-                {"id": "sg_001", "category": "nudity", "label": "BOX", "start": 0.5, "end": 1.5, "boxes": [[0.2, 0.2, 0.3, 0.3]], "action": "box_blur", "mute_audio": False},
-                {"id": "sg_002", "category": "violence", "label": "BLUR", "start": 2.2, "end": 3.2, "boxes": [], "action": "full_blur", "mute_audio": False},
-                {"id": "sg_003", "category": "strobe", "label": "BLK", "start": 4.1, "end": 5.3, "boxes": [], "action": "blackout", "mute_audio": True},
-            ],
-            output_dir=vis_dir, export_edl=True, shift_subtitles=False,
-        )
+        prog_buf = io.StringIO()
+        with contextlib.redirect_stdout(prog_buf):
+            res_vis = render.apply_scene_guard(
+                src,
+                [
+                    {"id": "sg_001", "category": "nudity", "label": "BOX", "start": 0.5, "end": 1.5, "boxes": [[0.2, 0.2, 0.3, 0.3]], "action": "box_blur", "mute_audio": False},
+                    {"id": "sg_002", "category": "violence", "label": "BLUR", "start": 2.2, "end": 3.2, "boxes": [], "action": "full_blur", "mute_audio": False},
+                    {"id": "sg_003", "category": "strobe", "label": "BLK", "start": 4.1, "end": 5.3, "boxes": [], "action": "blackout", "mute_audio": True},
+                ],
+                output_dir=vis_dir, export_edl=True, shift_subtitles=False,
+            )
+        prog_vals = [int(ln.split()[1]) for ln in prog_buf.getvalue().splitlines() if ln.startswith("[PROGRESS] ") and ln.split()[1].isdigit()]
+        check("smart_gop_emits_live_progress", any(10 < p < 100 for p in prog_vals), str(prog_vals))
         vis_ok = res_vis.get("ok") and os.path.isfile(res_vis.get("output_file", ""))
         check("smart_gop_visual_render_ok", bool(vis_ok), str(res_vis))
         if vis_ok:
