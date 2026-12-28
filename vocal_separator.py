@@ -141,6 +141,218 @@ def get_htdemucs_cache_search_dirs():
     return existing
 
 
+SEPARATOR_ENGINES = [
+    {
+        "id": "bandit_dnr",
+        "name": "Cinema DnR — Bandit-64",
+        "short_name": "Cinema DnR (Bandit-64)",
+        "category": "cinema_dnr",
+        "model_id": "bandit_dnr",
+        "benchmark": "64-band DnR (Speech/FX/Music) · 142 MB",
+        "recommended_for": "Best overall Movies & TV Shows",
+        "description": "Trained directly on film/TV mixes to split Spoken Dialogue, Music, and Sound Effects.",
+        "pros": [
+            "Separates spoken dialogue from music & SFX so gunfire/explosions stay intact",
+            "Distinguishes background sung lyrics from spoken profanity",
+        ],
+        "cons": [
+            "Heavier than HTDemucs on full-movie extraction (still fast on mute windows)",
+        ],
+    },
+    {
+        "id": "dbs_tiger_dnr",
+        "name": "Cinema DnR — DBS-TIGER",
+        "short_name": "Cinema DnR (DBS-TIGER)",
+        "category": "cinema_dnr",
+        "model_id": "dbs_tiger_dnr",
+        "benchmark": "15.90 dB Speech SI-SDR · 3.9 MB",
+        "recommended_for": "Fastest Cinema Filtering / Express Mode / CPU",
+        "description": "Ultra-light 1.0M-parameter Dynamic Band Splitting 3-stem cinema model.",
+        "pros": [
+            "Tiny 3.9 MB download with 15.90 dB dialogue isolation on DnR v2",
+            "Runs fast even on older GPUs, laptops, or CPUs",
+        ],
+        "cons": [
+            "Slightly lower music/SFX fidelity than Bandit-64 on dense orchestral mixes",
+        ],
+    },
+    {
+        "id": "bs_roformer",
+        "name": "BS-RoFormer Vocals (viperx)",
+        "short_name": "BS-RoFormer",
+        "category": "music_vocal",
+        "model_id": "bs_roformer",
+        "benchmark": "12.97 dB Vocal SDR · 610 MB",
+        "recommended_for": "Music/Song Muting, Musicals & Hardest Bleed",
+        "description": "Top-tier band-split RoPE transformer trained for pure vocal isolation.",
+        "pros": [
+            "Highest raw vocal isolation (+3.8 dB SDR over HTDemucs)",
+            "Removes faint reverberant speech echoes over loud soundtracks",
+        ],
+        "cons": [
+            "610 MB download and higher VRAM/GPU compute",
+            "Treats sung lyrics the same as spoken dialogue",
+        ],
+    },
+    {
+        "id": "mel_band_roformer",
+        "name": "Mel-Band RoFormer Vocals (viperx)",
+        "short_name": "Mel-Band RoFormer",
+        "category": "music_vocal",
+        "model_id": "mel_band_roformer",
+        "benchmark": "11.43 dB Vocal SDR · 961 MB",
+        "recommended_for": "Smooth Backing Music & Soundtrack Preservation",
+        "description": "Perceptual overlapping mel-band transformer producing smooth instrumentals.",
+        "pros": [
+            "Smoothest, lowest-artifact music bed after removing vocals",
+            "Strong vocal separation on dense pop/rock/film scores",
+        ],
+        "cons": [
+            "Largest download (961 MB) and heaviest GPU memory use",
+            "Treats sung lyrics the same as spoken dialogue",
+        ],
+    },
+    {
+        "id": "htdemucs",
+        "name": "HTDemucs (4-Stem)",
+        "short_name": "HTDemucs AI",
+        "category": "htdemucs",
+        "model_id": "htdemucs",
+        "benchmark": "~9.0 dB Vocal SDR · 84 MB",
+        "recommended_for": "Fast All-Rounder & Default Built-In Engine",
+        "description": "Meta's fast hybrid 4-stem music separator (vocals/drums/bass/other).",
+        "pros": [
+            "Small 84 MB model and ~73x real-time on RTX 3060",
+            "Uses HTDemucs-ft vocals specialist automatically when cached",
+        ],
+        "cons": [
+            "Trained on music rather than film SFX (gunshots/explosions can bleed slightly)",
+        ],
+    },
+]
+
+_ENGINE_BY_ID = {e["id"]: e for e in SEPARATOR_ENGINES}
+
+
+def get_separator_engine_info(engine_id):
+    eid = (engine_id or "htdemucs").strip().lower()
+    return dict(_ENGINE_BY_ID.get(eid, _ENGINE_BY_ID["htdemucs"]))
+
+
+def _first_match(patterns):
+    for pat in patterns:
+        hits = sorted(glob.glob(pat))
+        if hits:
+            return hits[0]
+    return None
+
+
+def find_separator_models():
+    """Locate locally cached checkpoints/configs for all 5 separation engines."""
+    dirs = get_htdemucs_cache_search_dirs()
+    ht = find_htdemucs_models()
+    engines = {
+        "htdemucs": {
+            "available": bool(ht["base_model_path"] or ht["ft_vocals_model_path"]),
+            "model_path": ht["base_model_path"] or ht["ft_vocals_model_path"],
+            "ft_model_path": ht["ft_vocals_model_path"],
+            "config_path": None,
+        },
+        "bandit_dnr": {"available": False, "model_path": None, "config_path": None},
+        "dbs_tiger_dnr": {"available": False, "model_path": None, "config_path": None},
+        "bs_roformer": {"available": False, "model_path": None, "config_path": None},
+        "mel_band_roformer": {"available": False, "model_path": None, "config_path": None},
+    }
+
+    for d in dirs:
+        if not engines["bandit_dnr"]["available"]:
+            mp = _first_match([
+                os.path.join(d, "models--kwatcharasupat--bandit-ojsp2023-musical64", "snapshots", "*", "model.safetensors"),
+            ])
+            if mp:
+                cp = os.path.join(os.path.dirname(mp), "config.json")
+                engines["bandit_dnr"] = {
+                    "available": True,
+                    "model_path": mp,
+                    "config_path": cp if os.path.isfile(cp) else None,
+                }
+
+        if not engines["dbs_tiger_dnr"]["available"]:
+            mp = _first_match([
+                os.path.join(d, "models--JusperLee--DBS-TIGER-DnR", "snapshots", "*", "model.safetensors"),
+            ])
+            if mp:
+                cp = os.path.join(os.path.dirname(mp), "config.json")
+                engines["dbs_tiger_dnr"] = {
+                    "available": True,
+                    "model_path": mp,
+                    "config_path": cp if os.path.isfile(cp) else None,
+                }
+
+        if not engines["bs_roformer"]["available"]:
+            mp = _first_match([
+                os.path.join(d, "models--AEmotionStudio--roformer-models", "snapshots", "*", "bs_roformer", "vocals_viperx", "model.safetensors"),
+            ])
+            if mp:
+                cp = os.path.join(os.path.dirname(mp), "config.yaml")
+                if os.path.isfile(cp):
+                    engines["bs_roformer"] = {
+                        "available": True,
+                        "model_path": mp,
+                        "config_path": cp,
+                    }
+
+        if not engines["mel_band_roformer"]["available"]:
+            mp = _first_match([
+                os.path.join(d, "models--AEmotionStudio--roformer-models", "snapshots", "*", "mel_band_roformer", "vocals_viperx", "model.safetensors"),
+            ])
+            if mp:
+                cp = os.path.join(os.path.dirname(mp), "config.yaml")
+                if os.path.isfile(cp):
+                    engines["mel_band_roformer"] = {
+                        "available": True,
+                        "model_path": mp,
+                        "config_path": cp,
+                    }
+
+    return engines
+
+
+def resolve_separator_engine(requested_engine=None, for_extraction=False):
+    """Resolve requested separator engine, falling back cleanly to HTDemucs if uncached.
+
+    Returns (engine_id, display_name, model_path, config_path, fallback_note).
+    """
+    if requested_engine is None:
+        requested_engine = _load_user_cfg().get("vocal_separator_engine", "htdemucs")
+    req_id = (requested_engine or "htdemucs").strip().lower()
+    if req_id not in _ENGINE_BY_ID:
+        req_id = "htdemucs"
+
+    eng_map = find_separator_models()
+    ht_info = find_htdemucs_models()
+    fallback_note = ""
+
+    if req_id != "htdemucs":
+        entry = eng_map.get(req_id) or {}
+        if entry.get("available") and entry.get("model_path"):
+            info = _ENGINE_BY_ID[req_id]
+            return req_id, info["short_name"], entry["model_path"], entry.get("config_path"), ""
+        req_name = _ENGINE_BY_ID[req_id]["name"]
+        fallback_note = (
+            f"INFO: {req_name} is not downloaded yet; falling back to HTDemucs "
+            f"(download it in Settings → AI & Runtimes)."
+        )
+        req_id = "htdemucs"
+
+    ht_model = (
+        (ht_info.get("ft_vocals_model_path") or ht_info.get("base_model_path"))
+        if for_extraction
+        else (ht_info.get("base_model_path") or ht_info.get("ft_vocals_model_path"))
+    )
+    return "htdemucs", _ENGINE_BY_ID["htdemucs"]["short_name"], ht_model, None, fallback_note
+
+
 def find_htdemucs_models():
     """Locate locally cached HTDemucs & HTDemucs-ft .safetensors checkpoints.
 
@@ -294,6 +506,7 @@ def _load_disk_probe_cache(worker_path):
         data["base_model_path"] = models["base_model_path"]
         data["ft_vocals_model_path"] = models["ft_vocals_model_path"]
         data["cache_dir"] = models["cache_dir"]
+        data["engines"] = find_separator_models()
         return data
     except Exception:
         return None
@@ -351,6 +564,7 @@ def get_status(force_refresh=False):
         "base_model_path": models["base_model_path"],
         "ft_vocals_model_path": models["ft_vocals_model_path"],
         "cache_dir": models["cache_dir"],
+        "engines": find_separator_models(),
     }
 
     with _STATUS_LOCK:
@@ -432,28 +646,31 @@ def _run_worker(job_cfg):
             pass
 
 
-def separate_vocals(input_wav_path, output_wav_path, device="auto", target_sr=16000, progress_range=(6, 14)):
-    """Isolate clean vocals from input_wav_path using HTDemucs (prefers HTDemucs-ft vocals
-    specialist when cached) and write a mono target_sr (16 kHz) 16-bit PCM WAV.
+def separate_vocals(input_wav_path, output_wav_path, device="auto", target_sr=16000, progress_range=(6, 14), engine=None):
+    """Isolate clean vocals/dialogue from input_wav_path using the configured separation engine
+    and write a mono target_sr (16 kHz) 16-bit PCM WAV.
     """
     status = get_status()
     if not status.get("available"):
-        print("WARNING: HTDemucs unavailable (PyTorch + demucs not found). Using standard audio.", flush=True)
+        print("WARNING: AI vocal separation runtime unavailable (PyTorch + demucs not found). Using standard audio.", flush=True)
         return False
 
     if not os.path.exists(input_wav_path):
         print(f"ERROR: Vocal separation input not found: {input_wav_path}", flush=True)
         return False
 
-    # Prefer HTDemucs-ft fine-tuned vocals specialist for maximum Whisper detection accuracy
-    model_path = status.get("ft_vocals_model_path") or status.get("base_model_path")
+    engine_id, _disp, model_path, config_path, fallback_note = resolve_separator_engine(engine, for_extraction=True)
+    if fallback_note:
+        print(fallback_note, flush=True)
     job_cfg = {
         "mode": "extract_vocals",
+        "separator_engine": engine_id,
         "input_wav": input_wav_path,
         "output_wav": output_wav_path,
         "target_sr": int(target_sr),
         "device": device,
         "model_path": model_path,
+        "config_path": config_path,
         "cache_dir": status.get("cache_dir"),
         "progress_range": list(progress_range),
     }
@@ -472,19 +689,23 @@ def separate_vocals_stream(
     device="auto",
     target_sr=16000,
     progress_range=(6, 14),
+    engine=None,
 ):
-    """Stream stereo audio directly from FFmpeg into batched FP16 HTDemucs (zero ~950 MB temp WAV!)."""
+    """Stream stereo audio directly from FFmpeg into the configured separation engine (zero ~950 MB temp WAV!)."""
     status = get_status()
     if not status.get("available"):
-        print("WARNING: HTDemucs unavailable (PyTorch + demucs not found). Using standard audio.", flush=True)
+        print("WARNING: AI vocal separation runtime unavailable (PyTorch + demucs not found). Using standard audio.", flush=True)
         return False
     if not input_media or not os.path.exists(input_media):
         print(f"ERROR: Vocal separation media not found: {input_media}", flush=True)
         return False
 
-    model_path = status.get("ft_vocals_model_path") or status.get("base_model_path")
+    engine_id, _disp, model_path, config_path, fallback_note = resolve_separator_engine(engine, for_extraction=True)
+    if fallback_note:
+        print(fallback_note, flush=True)
     job_cfg = {
         "mode": "extract_vocals_stream",
+        "separator_engine": engine_id,
         "input_media": input_media,
         "stream_index": int(stream_index),
         "output_wav": output_wav_path,
@@ -495,6 +716,7 @@ def separate_vocals_stream(
         "fast_speech_gate": bool(fast_speech_gate),
         "device": device,
         "model_path": model_path,
+        "config_path": config_path,
         "cache_dir": status.get("cache_dir"),
         "ffmpeg_path": engine_shared.resolve_ffmpeg(),
         "progress_range": list(progress_range),
@@ -520,19 +742,22 @@ def mute_vocals_tracks_multi(
     total_duration=0.0,
     device="auto",
     progress_range=(75, 92),
+    engine=None,
 ):
-    """Single-pass multi-version HTDemucs surgical vocal muting (1 decode + 1 model load for N version tracks!)."""
+    """Single-pass multi-version surgical vocal/dialogue muting (1 decode + 1 model load for N version tracks!)."""
     status = get_status()
     if not status.get("available"):
-        print("WARNING: HTDemucs unavailable for surgical vocal mute.", flush=True)
+        print("WARNING: AI separation runtime unavailable for surgical vocal mute.", flush=True)
         return False
     if not output_tracks:
         return True
     if not any(t.get("mute_regions") for t in output_tracks):
-        print("INFO: No mute regions provided for HTDemucs vocal muting; skipping worker.", flush=True)
+        print("INFO: No mute regions provided for AI vocal muting; skipping worker.", flush=True)
         return False
 
-    model_path = status.get("base_model_path") or status.get("ft_vocals_model_path")
+    engine_id, _disp, model_path, config_path, fallback_note = resolve_separator_engine(engine, for_extraction=False)
+    if fallback_note:
+        print(fallback_note, flush=True)
     norm_tracks = [
         {
             "output_audio": t["output_audio"],
@@ -542,6 +767,7 @@ def mute_vocals_tracks_multi(
     ]
     job_cfg = {
         "mode": "mute_vocals",
+        "separator_engine": engine_id,
         "input_media": input_media,
         "stream_index": int(stream_index),
         "output_tracks": norm_tracks,
@@ -558,6 +784,7 @@ def mute_vocals_tracks_multi(
         "total_duration": float(total_duration or 0.0),
         "device": device,
         "model_path": model_path,
+        "config_path": config_path,
         "cache_dir": status.get("cache_dir"),
         "ffmpeg_path": engine_shared.resolve_ffmpeg(),
         "progress_range": list(progress_range),
@@ -589,10 +816,9 @@ def mute_vocals_track(
     total_duration=0.0,
     device="auto",
     progress_range=(75, 92),
+    engine=None,
 ):
-    """Surgically mute ONLY the vocals inside mute_regions across ALL channels using
-    HTDemucs 4-stem joint separation + cross-channel Wiener suppression.
-    """
+    """Surgically mute ONLY the vocals/dialogue inside mute_regions across ALL channels."""
     return mute_vocals_tracks_multi(
         input_media=input_media,
         stream_index=stream_index,
@@ -610,6 +836,7 @@ def mute_vocals_track(
         total_duration=total_duration,
         device=device,
         progress_range=progress_range,
+        engine=engine,
     )
 
 
@@ -725,9 +952,9 @@ def install_htdemucs_runtime(on_progress=None, on_status=None, is_cancelled=None
                 return False, f"PyTorch install failed:\n{out[-400:]}"
 
         emit_prog(75)
-        emit_stat("Installing Demucs 4.1.0, safetensors, and SciPy...")
+        emit_stat("Installing Demucs 4.1.0, safetensors, SciPy, einops, and PyYAML...")
         rc2, out2 = _run_interruptible_cmd(
-            [rt_py, "-m", "pip", "install", "--upgrade", "demucs==4.1.0", "safetensors", "scipy"],
+            [rt_py, "-m", "pip", "install", "--upgrade", "demucs==4.1.0", "safetensors", "scipy", "einops", "pyyaml"],
             env,
             cancelled,
             timeout_sec=600,

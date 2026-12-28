@@ -54,6 +54,12 @@ def _is_foreign_py_dir(p):
 
 sys.path[:] = [p for p in sys.path if not _is_foreign_py_dir(p)]
 
+_WORKER_DIR = os.path.dirname(os.path.abspath(__file__))
+if _WORKER_DIR not in sys.path:
+    sys.path.insert(0, _WORKER_DIR)
+
+import sep_models  # noqa: E402
+
 # Ensure UTF-8 console output on Windows
 try:
     if hasattr(sys.stdout, "reconfigure"):
@@ -176,46 +182,45 @@ def _get_channel_groups(channels, layout_str=""):
     return fc_idx, groups, lfe_indices
 
 
-def _load_htdemucs_model(model_path, repo_fallback="htdemucs", device="auto", cache_dir=None):
-    """Load an HTDemucs model from a local .safetensors file or HuggingFace hub."""
-    import torch
-    from demucs.hf import load_safetensors_model, get_hf_model
-
-    if cache_dir and os.path.isdir(cache_dir):
-        os.environ["HUGGINGFACE_HUB_CACHE"] = cache_dir
-        os.environ["HF_HOME"] = os.path.dirname(cache_dir) if os.path.basename(cache_dir).lower() == "hub" else cache_dir
-
-    if device == "auto":
-        dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    else:
-        dev = torch.device(device)
-
-    if model_path and os.path.isfile(model_path):
-        print(f"Loading HTDemucs checkpoint: {os.path.basename(model_path)} on {str(dev).upper()}...", flush=True)
-        model = load_safetensors_model(model_path)
-    else:
-        print(f"Loading HTDemucs ({repo_fallback}) via HuggingFace Hub on {str(dev).upper()}...", flush=True)
-        bag = get_hf_model(repo_fallback)
-        model = bag.models[0] if hasattr(bag, "models") and bag.models else bag
-
-    model = model.to(dev).eval()
-    return model, dev
+def _load_separator(cfg):
+    """Load the configured separation engine inside the current PyTorch runtime."""
+    engine_id = (cfg.get("separator_engine") or "htdemucs").strip().lower()
+    return sep_models.load_separator(
+        engine_id=engine_id,
+        model_path=cfg.get("model_path"),
+        config_path=cfg.get("config_path"),
+        device=cfg.get("device", "auto"),
+        cache_dir=cfg.get("cache_dir"),
+    )
 
 
-def _choose_batch_size(dev):
-    """Choose safe GPU batch size based on available VRAM."""
+def _choose_batch_size(dev, engine_id="htdemucs"):
+    """Choose safe GPU batch size based on available VRAM and separator engine."""
     import torch
     if dev.type != "cuda":
         return 1
+    eid = (engine_id or "htdemucs").strip().lower()
     try:
         total_gb = torch.cuda.get_device_properties(dev).total_memory / (1024 ** 3)
-        if total_gb >= 10.0:
-            return 8
-        if total_gb >= 6.0:
-            return 4
-        return 2
     except Exception:
+        total_gb = 8.0
+    if eid in ("bs_roformer", "mel_band_roformer"):
+        if total_gb >= 14.0:
+            return 4
+        if total_gb >= 8.0:
+            return 2
+        return 1
+    if eid == "bandit_dnr":
+        if total_gb >= 10.0:
+            return 4
+        if total_gb >= 6.0:
+            return 2
+        return 1
+    if total_gb >= 10.0:
+        return 8
+    if total_gb >= 6.0:
         return 4
+    return 2
 
 
 def _resample_np(arr, src_sr, dst_sr, target_len=None):
@@ -240,61 +245,10 @@ def _resample_np(arr, src_sr, dst_sr, target_len=None):
     return out
 
 
-def _run_htdemucs_batch(model, dev, chunks_list, use_fp16=True):
-    """Run HTDemucs on a list of stereo float32 numpy arrays (2, seg_samples).
-
-    Applies standard Demucs per-chunk mono-mean/std normalization so levels are
-    preserved cleanly. Returns list of 4-stem float32 numpy arrays (4, 2, seg_samples).
-    Near-silent chunks are skipped on GPU and returned as zeros.
-    """
-    import numpy as np
-    import torch
-
-    n = len(chunks_list)
-    if n == 0:
-        return []
-    seg_len = chunks_list[0].shape[-1]
-    results = [None] * n
-    active_indices = []
-    active_tensors = []
-    active_stats = []
-
-    for i, ch in enumerate(chunks_list):
-        ref = ch.mean(axis=0)
-        std = float(ref.std())
-        if std < 1e-6:
-            results[i] = np.zeros((4, 2, seg_len), dtype=np.float32)
-        else:
-            mean = float(ref.mean())
-            active_indices.append(i)
-            active_tensors.append((ch - mean) / (std + 1e-8))
-            active_stats.append((mean, std + 1e-8))
-
-    if not active_indices:
-        return results
-
-    batch_np = np.stack(active_tensors, axis=0)  # (B, 2, seg_len)
-    batch_t = torch.from_numpy(batch_np).to(dev, non_blocking=True)
-
-    with torch.no_grad():
-        if dev.type == "cuda" and use_fp16:
-            with torch.amp.autocast("cuda", dtype=torch.float16):
-                out_t = model(batch_t)
-        else:
-            out_t = model(batch_t)
-        out_np = out_t.float().cpu().numpy()  # (B, 4, 2, seg_len)
-
-    for b_idx, orig_idx in enumerate(active_indices):
-        mean, std = active_stats[b_idx]
-        results[orig_idx] = out_np[b_idx] * std + mean
-
-    return results
-
-
-def _separate_stereo_window(model, dev, stereo_44k, seg_samples, batch_size, use_fp16=True):
+def _separate_stereo_window(sep, stereo_44k, seg_samples, batch_size, use_fp16=True):
     """Separate a stereo 44.1 kHz array (2, T) of arbitrary length into (vocals, accomp).
 
-    Uses exact HTDemucs segment length with 1.0s raised-cosine overlap-add.
+    Uses the engine's segment length with 1.0s raised-cosine overlap-add.
     Returns (vocals (2, T), accomp (2, T)) as float32 numpy arrays.
     """
     import numpy as np
@@ -304,24 +258,17 @@ def _separate_stereo_window(model, dev, stereo_44k, seg_samples, batch_size, use
         empty = np.zeros((2, 0), dtype=np.float32)
         return empty, empty
 
-    sources = list(getattr(model, "sources", ["drums", "bass", "other", "vocals"]))
-    v_idx = sources.index("vocals")
-    non_v_idxs = [i for i in range(len(sources)) if i != v_idx]
-
-    # Single-chunk fast path (most mute windows fit inside one 7.8s segment!)
+    # Single-chunk fast path (most mute windows fit inside one segment!)
     if T <= seg_samples:
         pad = seg_samples - T
         if pad > 0:
-            # Mirror-pad to avoid STFT edge transients
             inp = np.pad(stereo_44k, ((0, 0), (0, pad)), mode="reflect" if T > 1 else "constant")
         else:
             inp = stereo_44k
-        stems = _run_htdemucs_batch(model, dev, [inp], use_fp16=use_fp16)[0]
-        vocals = stems[v_idx, :, :T].copy()
-        accomp = stems[non_v_idxs, :, :T].sum(axis=0).copy()
-        return vocals, accomp
+        voc, acc = sep.separate_batch([inp], use_fp16=use_fp16)[0]
+        return voc[:, :T].copy(), acc[:, :T].copy()
 
-    # Multi-chunk overlap-add path for long windows (> 7.8s)
+    # Multi-chunk overlap-add path for long windows (> seg_samples)
     ovl = min(44100, seg_samples // 4)
     step = seg_samples - ovl
     chunks = []
@@ -342,7 +289,6 @@ def _separate_stereo_window(model, dev, stereo_44k, seg_samples, batch_size, use
     acc_acc = np.zeros((2, T), dtype=np.float32)
     weight_sum = np.zeros((1, T), dtype=np.float32)
 
-    # Raised-cosine taper on overlap edges
     base_win = np.ones(seg_samples, dtype=np.float32)
     if ovl > 0:
         ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, ovl, dtype=np.float32))
@@ -350,20 +296,19 @@ def _separate_stereo_window(model, dev, stereo_44k, seg_samples, batch_size, use
         base_win[-ovl:] = ramp[::-1]
 
     for b0 in range(0, len(chunks), batch_size):
-        stems_batch = _run_htdemucs_batch(model, dev, chunks[b0 : b0 + batch_size], use_fp16=use_fp16)
-        for offset, stems in enumerate(stems_batch):
+        out_batch = sep.separate_batch(chunks[b0 : b0 + batch_size], use_fp16=use_fp16)
+        for offset, (voc, acc) in enumerate(out_batch):
             idx = b0 + offset
             p0, valid_len = starts[idx]
             w = base_win[:valid_len].copy()
-            # Keep full unity weight on very start/end of the window
             if idx == 0 and ovl > 0:
                 w[: min(ovl, valid_len)] = 1.0
             if idx == len(chunks) - 1 and ovl > 0:
                 tail_start = max(0, valid_len - ovl)
                 w[tail_start:valid_len] = 1.0
             w2 = w[np.newaxis, :]
-            voc_acc[:, p0 : p0 + valid_len] += stems[v_idx, :, :valid_len] * w2
-            acc_acc[:, p0 : p0 + valid_len] += stems[non_v_idxs, :, :valid_len].sum(axis=0) * w2
+            voc_acc[:, p0 : p0 + valid_len] += voc[:, :valid_len] * w2
+            acc_acc[:, p0 : p0 + valid_len] += acc[:, :valid_len] * w2
             weight_sum[:, p0 : p0 + valid_len] += w2
 
     np.maximum(weight_sum, 1e-6, out=weight_sum)
@@ -652,21 +597,18 @@ def run_extract_vocals_stream(cfg):
     audio_start_time = cfg.get("audio_start_time")
     total_duration = float(cfg.get("total_duration") or 0.0)
     fast_speech_gate = bool(cfg.get("fast_speech_gate", False))
-    model_path = cfg.get("model_path")
-    cache_dir = cfg.get("cache_dir")
-    device = cfg.get("device", "auto")
     prog_lo, prog_hi = cfg.get("progress_range", [6, 14])
     ffmpeg_exe = cfg.get("ffmpeg_path") or shutil.which("ffmpeg") or "ffmpeg"
 
-    model, dev = _load_htdemucs_model(model_path, repo_fallback="htdemucs", device=device, cache_dir=cache_dir)
-    model_sr = int(getattr(model, "samplerate", 44100))
-    seg_samples = int(round(float(getattr(model, "segment", 7.8)) * model_sr))
+    sep = _load_separator(cfg)
+    dev = sep.device
+    model_sr = int(sep.sample_rate)
+    seg_samples = int(sep.segment_samples)
     ovl_samples = min(44100, seg_samples // 6)
     step_samples = seg_samples - ovl_samples
-    batch_size = _choose_batch_size(dev)
+    batch_size = _choose_batch_size(dev, sep.engine_id)
     use_fp16 = dev.type == "cuda"
-    sources = list(getattr(model, "sources", ["drums", "bass", "other", "vocals"]))
-    vocals_idx = sources.index("vocals")
+    eng_label = sep.display_name
 
     af_filters = [_build_aresample_filter(audio_start_time)]
     if dialogue_boost:
@@ -686,7 +628,7 @@ def run_extract_vocals_stream(cfg):
     ]
 
     print(
-        f"HTDemucs streaming vocal extraction started (batch={batch_size}, fp16={use_fp16}, "
+        f"{eng_label} streaming vocal extraction started (batch={batch_size}, fp16={use_fp16}, "
         f"seg={seg_samples/model_sr:.1f}s, zero-temp-wav, gate={fast_speech_gate})...",
         flush=True,
     )
@@ -782,13 +724,13 @@ def run_extract_vocals_stream(cfg):
                 # Run GPU only on chunks that passed the optional speech gate
                 gpu_indices = [i for i, (_, _, skip) in enumerate(batch_meta) if not skip]
                 gpu_inputs = [batch_chunks[i] for i in gpu_indices]
-                gpu_outputs = _run_htdemucs_batch(model, dev, gpu_inputs, use_fp16=use_fp16) if gpu_inputs else []
-                gpu_map = {orig_i: stems for orig_i, stems in zip(gpu_indices, gpu_outputs)}
+                gpu_outputs = sep.separate_batch(gpu_inputs, use_fp16=use_fp16) if gpu_inputs else []
+                gpu_map = {orig_i: voc for orig_i, (voc, _acc) in zip(gpu_indices, gpu_outputs)}
                 chunks_skipped += (len(batch_chunks) - len(gpu_indices))
 
                 for i, (valid_len, is_last, _skip) in enumerate(batch_meta):
                     if i in gpu_map:
-                        vocals_mono = gpu_map[i][vocals_idx, :, :valid_len].mean(axis=0)
+                        vocals_mono = gpu_map[i][:, :valid_len].mean(axis=0)
                     else:
                         vocals_mono = np.zeros(valid_len, dtype=np.float32)
 
@@ -824,7 +766,7 @@ def run_extract_vocals_stream(cfg):
                         prog = prog_lo + int((pct / 100.0) * (prog_hi - prog_lo))
                         print(f"[PROGRESS] {prog}", flush=True)
                         skip_note = f", {chunks_skipped} non-speech skipped" if chunks_skipped else ""
-                        print(f"HTDemucs vocal isolation: {pct}% ({chunks_done} chunks{skip_note})", flush=True)
+                        print(f"{eng_label} vocal isolation: {pct}% ({chunks_done} chunks{skip_note})", flush=True)
 
         dec_rc = dec_proc.wait()
         dec_stderr = dec_err_drainer.finish()
@@ -833,7 +775,7 @@ def run_extract_vocals_stream(cfg):
             return 1
 
         os.replace(tmp_out, output_wav)
-        print(f"HTDemucs streaming vocal extraction complete: {output_wav}", flush=True)
+        print(f"{eng_label} streaming vocal extraction complete: {output_wav}", flush=True)
         return 0
     finally:
         if dec_proc is not None and dec_proc.poll() is None:
@@ -850,37 +792,34 @@ def run_extract_vocals_stream(cfg):
                 os.remove(tmp_out)
         except Exception:
             pass
-        del model
+        del sep
         if dev.type == "cuda":
             torch.cuda.empty_cache()
         gc.collect()
 
 
 def run_extract_vocals(cfg):
-    """Extract clean mono 16 kHz vocals WAV from a 44.1 kHz stereo/mono WAV using batched HTDemucs."""
+    """Extract clean mono 16 kHz vocals WAV from a 44.1 kHz stereo/mono WAV using the configured separator."""
     import numpy as np
     import torch
 
     input_wav = cfg["input_wav"]
     output_wav = cfg["output_wav"]
     target_sr = int(cfg.get("target_sr", 16000))
-    model_path = cfg.get("model_path")
-    cache_dir = cfg.get("cache_dir")
-    device = cfg.get("device", "auto")
     prog_lo, prog_hi = cfg.get("progress_range", [6, 14])
 
-    model, dev = _load_htdemucs_model(model_path, repo_fallback="htdemucs", device=device, cache_dir=cache_dir)
-    model_sr = int(getattr(model, "samplerate", 44100))
-    seg_samples = int(round(float(getattr(model, "segment", 7.8)) * model_sr))
+    sep = _load_separator(cfg)
+    dev = sep.device
+    model_sr = int(sep.sample_rate)
+    seg_samples = int(sep.segment_samples)
     ovl_samples = min(44100, seg_samples // 6)  # ~1.0s overlap
     step_samples = seg_samples - ovl_samples
-    batch_size = _choose_batch_size(dev)
+    batch_size = _choose_batch_size(dev, sep.engine_id)
     use_fp16 = dev.type == "cuda"
-    sources = list(getattr(model, "sources", ["drums", "bass", "other", "vocals"]))
-    vocals_idx = sources.index("vocals")
+    eng_label = sep.display_name
 
     print(
-        f"HTDemucs vocal extraction started (batch={batch_size}, fp16={use_fp16}, "
+        f"{eng_label} vocal extraction started (batch={batch_size}, fp16={use_fp16}, "
         f"seg={seg_samples/model_sr:.1f}s)...",
         flush=True,
     )
@@ -954,12 +893,12 @@ def run_extract_vocals(cfg):
                             valid_lens[-1] = seg_samples
                         chunks_44k.append(arr)
 
-                    stems_batch = _run_htdemucs_batch(model, dev, chunks_44k, use_fp16=use_fp16)
+                    out_batch = sep.separate_batch(chunks_44k, use_fp16=use_fp16)
 
-                    for local_i, stems in enumerate(stems_batch):
+                    for local_i, (voc_arr, _acc_arr) in enumerate(out_batch):
                         _, _, is_last = b_plan[local_i]
                         valid_len = valid_lens[local_i]
-                        vocals_mono = stems[vocals_idx, :, :valid_len].mean(axis=0)
+                        vocals_mono = voc_arr[:, :valid_len].mean(axis=0)
 
                         if prev_tail is not None:
                             bl = min(len(prev_tail), len(vocals_mono))
@@ -990,10 +929,10 @@ def run_extract_vocals(cfg):
                         last_pct_logged = pct
                         prog = prog_lo + int((pct / 100.0) * (prog_hi - prog_lo))
                         print(f"[PROGRESS] {prog}", flush=True)
-                        print(f"HTDemucs vocal isolation: {pct}% ({done_chunks}/{total_chunks} chunks)", flush=True)
+                        print(f"{eng_label} vocal isolation: {pct}% ({done_chunks}/{total_chunks} chunks)", flush=True)
 
         os.replace(tmp_out, output_wav)
-        print(f"HTDemucs vocal extraction complete: {output_wav}", flush=True)
+        print(f"{eng_label} vocal extraction complete: {output_wav}", flush=True)
         return 0
     finally:
         try:
@@ -1001,7 +940,7 @@ def run_extract_vocals(cfg):
                 os.remove(tmp_out)
         except Exception:
             pass
-        del model
+        del sep
         if dev.type == "cuda":
             torch.cuda.empty_cache()
         gc.collect()
@@ -1053,10 +992,9 @@ def _cluster_mute_windows(mute_regions, context_s=2.5, merge_gap_s=2.5, min_win_
     return merged
 
 
-def _separate_stereo_pairs_batched(model, dev, pairs_44k_list, seg_samples, batch_size, use_fp16=True):
+def _separate_stereo_pairs_batched(sep, pairs_44k_list, seg_samples, batch_size, use_fp16=True):
     """Separate multiple stereo 44.1 kHz arrays of equal length in ONE batched GPU pass!
 
-    Cuts 5.1/7.1 Step 3 GPU inference time by 40-50% by stacking FL/FR + SL/SR together.
     Returns list of (vocals (2, T), accomp (2, T)).
     """
     import numpy as np
@@ -1065,9 +1003,6 @@ def _separate_stereo_pairs_batched(model, dev, pairs_44k_list, seg_samples, batc
         return []
     T = pairs_44k_list[0].shape[1]
     if T <= seg_samples:
-        sources = list(getattr(model, "sources", ["drums", "bass", "other", "vocals"]))
-        v_idx = sources.index("vocals")
-        non_v_idxs = [i for i in range(len(sources)) if i != v_idx]
         pad = seg_samples - T
         inputs = []
         for arr in pairs_44k_list:
@@ -1075,16 +1010,13 @@ def _separate_stereo_pairs_batched(model, dev, pairs_44k_list, seg_samples, batc
                 inputs.append(np.pad(arr, ((0, 0), (0, pad)), mode="reflect" if T > 1 else "constant"))
             else:
                 inputs.append(arr)
-        stems_all = []
+        out_all = []
         for b0 in range(0, len(inputs), batch_size):
-            stems_all.extend(_run_htdemucs_batch(model, dev, inputs[b0 : b0 + batch_size], use_fp16=use_fp16))
-        return [
-            (st[v_idx, :, :T].copy(), st[non_v_idxs, :, :T].sum(axis=0).copy())
-            for st in stems_all
-        ]
+            out_all.extend(sep.separate_batch(inputs[b0 : b0 + batch_size], use_fp16=use_fp16))
+        return [(voc[:, :T].copy(), acc[:, :T].copy()) for voc, acc in out_all]
 
     return [
-        _separate_stereo_window(model, dev, arr, seg_samples, batch_size, use_fp16=use_fp16)
+        _separate_stereo_window(sep, arr, seg_samples, batch_size, use_fp16=use_fp16)
         for arr in pairs_44k_list
     ]
 
@@ -1094,18 +1026,13 @@ def _prepare_window_stems(
     orig_sr,
     channels,
     layout_str,
-    model,
-    dev,
+    sep,
     model_sr,
     seg_samples,
     batch_size,
     use_fp16=True,
 ):
-    """Run HTDemucs GPU separation + cross-channel Wiener suppression ONCE for a window.
-
-    Returns a reusable stems_cache dict that _render_window_from_stems() can blend across
-    1 or N version tracks (Clean, DreamClean, Custom) in <1 ms with ZERO redundant GPU passes!
-    """
+    """Run separator GPU inference + cross-channel Wiener suppression ONCE for a window."""
     import numpy as np
 
     T_orig = block_ch_t.shape[1]
@@ -1151,7 +1078,7 @@ def _prepare_window_stems(
             group_origs.append(mono_orig)
 
     separated_list = _separate_stereo_pairs_batched(
-        model, dev, batch_inputs_44k, seg_samples, batch_size, use_fp16=use_fp16
+        sep, batch_inputs_44k, seg_samples, batch_size, use_fp16=use_fp16
     )
 
     entries = []
@@ -1321,8 +1248,7 @@ def _process_multichannel_window(
     local_mutes,
     fade_duration,
     mute_mode,
-    model,
-    dev,
+    sep,
     model_sr,
     seg_samples,
     batch_size,
@@ -1335,7 +1261,7 @@ def _process_multichannel_window(
         return block_ch_t
     stems_cache = _prepare_window_stems(
         block_ch_t, orig_sr, channels, layout_str,
-        model, dev, model_sr, seg_samples, batch_size, use_fp16=use_fp16,
+        sep, model_sr, seg_samples, batch_size, use_fp16=use_fp16,
     )
     return _render_window_from_stems(
         block_ch_t, stems_cache, win_start_s, orig_sr, channels, local_mutes,
@@ -1345,7 +1271,8 @@ def _process_multichannel_window(
 
 def run_mute_vocals(cfg):
     """Stream-decode selected movie audio track ONCE, surgically vocal-mute ONLY the mute windows
-    with HTDemucs + cross-channel Wiener suppression, and encode 1 or N version tracks in parallel!
+    with the configured separation engine + cross-channel Wiener suppression, and encode 1 or N
+    version tracks in parallel!
     """
     import numpy as np
     import torch
@@ -1362,9 +1289,6 @@ def run_mute_vocals(cfg):
     bleep_style = (cfg.get("bleep_style") or "1000hz").strip().lower()
     custom_bleep_wav = cfg.get("custom_bleep_wav")
     total_duration = float(cfg.get("total_duration") or 0.0)
-    model_path = cfg.get("model_path")
-    cache_dir = cfg.get("cache_dir")
-    device = cfg.get("device", "auto")
     prog_lo, prog_hi = cfg.get("progress_range", [75, 92])
 
     # Normalize single-track or multi-version output specs into one unified list
@@ -1375,22 +1299,28 @@ def run_mute_vocals(cfg):
             "mute_regions": cfg.get("mute_regions") or [],
         }]
 
-    # Union of all mute regions across all version tracks -> single decode + single HTDemucs load!
     union_regions = []
     for t_spec in output_tracks:
         for r in (t_spec.get("mute_regions") or []):
             union_regions.append(r)
 
-    windows = _cluster_mute_windows(union_regions)
-    if not windows:
+    if not union_regions:
         print("INFO: No mute windows to process.", flush=True)
         return 0
 
-    model, dev = _load_htdemucs_model(model_path, repo_fallback="htdemucs", device=device, cache_dir=cache_dir)
-    model_sr = int(getattr(model, "samplerate", 44100))
-    seg_samples = int(round(float(getattr(model, "segment", 7.8)) * model_sr))
-    batch_size = _choose_batch_size(dev)
+    sep = _load_separator(cfg)
+    dev = sep.device
+    model_sr = int(sep.sample_rate)
+    seg_samples = int(sep.segment_samples)
+    batch_size = _choose_batch_size(dev, sep.engine_id)
     use_fp16 = dev.type == "cuda"
+    eng_label = sep.display_name
+    min_win_s = max(4.0, seg_samples / float(model_sr))
+
+    windows = _cluster_mute_windows(union_regions, min_win_s=min_win_s)
+    if not windows:
+        print("INFO: No mute windows to process.", flush=True)
+        return 0
 
     # Build per-window sample bounds & per-track local mutes
     win_specs = []
@@ -1415,7 +1345,7 @@ def run_mute_vocals(cfg):
         })
 
     print(
-        f"HTDemucs Surgical Vocal Mute: {len(output_tracks)} track(s), {len(win_specs)} window(s) "
+        f"{eng_label} Surgical Vocal Mute: {len(output_tracks)} track(s), {len(win_specs)} window(s) "
         f"({channels}ch {layout_str or 'default'} @ {sample_rate} Hz, mode={mute_mode}, encoder={encoder})...",
         flush=True,
     )
@@ -1521,8 +1451,7 @@ def run_mute_vocals(cfg):
                             sample_rate,
                             channels,
                             layout_str,
-                            model,
-                            dev,
+                            sep,
                             model_sr,
                             seg_samples,
                             batch_size,
@@ -1554,7 +1483,7 @@ def run_mute_vocals(cfg):
                     cur_frame += got
                     win_ptr += 1
                     print(
-                        f"HTDemucs vocal-muted window {win_ptr}/{n_wins} ({w['start_s']:.1f}s)",
+                        f"{eng_label} vocal-muted window {win_ptr}/{n_wins} ({w['start_s']:.1f}s)",
                         flush=True,
                     )
             else:
@@ -1590,7 +1519,7 @@ def run_mute_vocals(cfg):
                 print(f"ERROR: FFmpeg audio encode failed (code {erc}): {e_err[-400:]}", flush=True)
                 return 1
 
-        print(f"HTDemucs surgical vocal muting complete ({cur_frame / float(sample_rate):.1f}s processed).", flush=True)
+        print(f"{eng_label} surgical vocal muting complete ({cur_frame / float(sample_rate):.1f}s processed).", flush=True)
         return 0
     finally:
         for p in ([dec_proc] + enc_procs):
@@ -1603,7 +1532,7 @@ def run_mute_vocals(cfg):
                         p.kill()
                     except Exception:
                         pass
-        del model
+        del sep
         if dev.type == "cuda":
             torch.cuda.empty_cache()
         gc.collect()
