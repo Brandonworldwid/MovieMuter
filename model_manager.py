@@ -306,6 +306,67 @@ MODEL_CATALOG = [
             "615 MB download; literal subtitle lines may run slightly longer than speech",
         ],
     },
+    {
+        "id": "nudenet_320n",
+        "kind": "vision",
+        "name": "NudeNet v3 (320n Fast)",
+        "repo_id": "zhangsongbo365/nudenet_onnx",
+        "allow_patterns": ["320n.onnx"],
+        "marker": "320n.onnx",
+        "est_size_mb": 12,
+        "benchmark": "YOLOv8n 320px · 12 MB · MIT",
+        "recommended_for": "Fast Nudity / Explicit Bounding-Box Scan (Default)",
+        "description": "Lightweight ONNX object detector locating explicit regions for smart box blur",
+        "pros": [
+            "Tiny 12 MB MIT-licensed model; runs fast on CPU inside ONNX Runtime",
+            "Outputs exact bounding boxes for Smart Region Blur",
+        ],
+        "cons": [
+            "Lower recall on small or distant subjects than 640m",
+        ],
+    },
+    {
+        "id": "nudenet_640m",
+        "kind": "vision",
+        "name": "NudeNet v3 (640m Precision)",
+        "repo_id": "zhangsongbo365/nudenet_onnx",
+        "allow_patterns": ["640m.onnx"],
+        "marker": "640m.onnx",
+        "est_size_mb": 103,
+        "benchmark": "YOLOv8m 640px · 103 MB · MIT",
+        "recommended_for": "High-Precision Nudity / Smart Region Blur",
+        "description": "Higher-resolution ONNX detector for accurate region masking on HD movies",
+        "pros": [
+            "Sharper bounding boxes and better recall on wide shots than 320n",
+            "MIT-licensed; runs offline via bundled ONNX Runtime",
+        ],
+        "cons": [
+            "103 MB download; ~3-4x slower per frame on CPU than 320n",
+        ],
+    },
+    {
+        "id": "vit_violence_int8",
+        "kind": "vision",
+        "name": "ViT Violence Detector (INT8)",
+        "repo_id": "onnx-community/vit-base-violence-detection-ONNX",
+        "allow_patterns": [
+            "onnx/model_quantized.onnx",
+            "config.json",
+            "preprocessor_config.json",
+        ],
+        "marker": "onnx/model_quantized.onnx",
+        "est_size_mb": 87,
+        "benchmark": "ViT-Base INT8 224px · 87 MB",
+        "recommended_for": "Graphic Violence & Gore Scene Detection",
+        "description": "INT8 quantized Vision Transformer trained to flag violent/graphic scenes",
+        "pros": [
+            "Quantized 87 MB ONNX checkpoint runs locally without PyTorch",
+            "Catches intense fights and graphic violence across full frames",
+        ],
+        "cons": [
+            "Frame-level score only (no bounding box); may flag dark action scenes",
+        ],
+    },
 ]
 
 
@@ -314,7 +375,10 @@ def _hf_repo_folder_name(repo_id):
 
 
 _SEP_KINDS = {"htdemucs", "cinema_dnr", "music_vocal", "aligner"}
-_EXTRA_NAME_KEYWORDS = ("whisper", "demucs", "bandit", "tiger", "roformer", "dnr", "mms", "aligner", "nllb")
+_EXTRA_NAME_KEYWORDS = (
+    "whisper", "demucs", "bandit", "tiger", "roformer", "dnr",
+    "mms", "aligner", "nllb", "nudenet", "violence",
+)
 
 
 def _get_catalog_repo_folders():
@@ -480,7 +544,29 @@ def _repo_has_any_valid_model_file(repo_dir):
             return True
         if glob.glob(os.path.join(snap, "**", "*.safetensors"), recursive=True):
             return True
+        if glob.glob(os.path.join(snap, "*.onnx")):
+            return True
+        if glob.glob(os.path.join(snap, "**", "*.onnx"), recursive=True):
+            return True
     return False
+
+
+def resolve_vision_model_path(model_id):
+    """Return the exact cached .onnx file path for a curated vision model, or None."""
+    spec = get_model_spec(model_id)
+    if not spec or spec.get("kind") != "vision":
+        return None
+    repo_folder = _hf_repo_folder_name(spec["repo_id"])
+    marker_rel = os.path.join(*str(spec["marker"]).replace("\\", "/").split("/"))
+    for root in get_allowed_cache_roots():
+        snaps = os.path.join(root, repo_folder, "snapshots")
+        if not os.path.isdir(snaps):
+            continue
+        for snap in sorted(glob.glob(os.path.join(snaps, "*")), reverse=True):
+            cand = os.path.join(snap, marker_rel)
+            if os.path.isfile(cand):
+                return cand
+    return None
 
 
 def list_model_catalog():

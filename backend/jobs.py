@@ -23,6 +23,7 @@ import cuda_manager
 import dubbing_engine
 import engine_shared
 import main_muter
+import scene_guard_engine
 import subtitle_censor
 import subtitle_generator
 import update_checker
@@ -242,6 +243,7 @@ class JobManager:
         self.model_download: Optional[Dict[str, Any]] = None
         self.benchmark_result: Optional[Dict[str, Any]] = None
         self.dubbing_preview_wav: str = ""
+        self.scene_guard_result: Optional[Dict[str, Any]] = None
 
         # ETA tracking state
         self._duration_sec: float = 0.0
@@ -275,6 +277,7 @@ class JobManager:
                 "model_download": dict(self.model_download) if isinstance(self.model_download, dict) else None,
                 "benchmark_result": dict(self.benchmark_result) if isinstance(self.benchmark_result, dict) else None,
                 "dubbing_preview_wav": self.dubbing_preview_wav,
+                "scene_guard_result": dict(self.scene_guard_result) if isinstance(self.scene_guard_result, dict) else None,
                 "logs": list(self.logs),
                 "watch_pending": len(self._watch_pending),
             }
@@ -997,6 +1000,77 @@ class JobManager:
                         )
                 else:
                     msg = "Cancelled." if self._cancel_event.is_set() else "Dubbing failed — check console log."
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg, extra)
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
+    def start_scene_guard_scan(self, req: Dict[str, Any]) -> bool:
+        video = str(req.get("video_path") or "")
+        if not self._begin_job("scene_guard_scan", video, "Scanning video for sensitive scenes..."):
+            return False
+        with self._lock:
+            self.scene_guard_result = None
+
+        def _work() -> None:
+            ok = False
+            msg = "Cancelled."
+            extra: Dict[str, Any] = {}
+            try:
+                res = self._run_with_stdout_capture(lambda: scene_guard_engine.run_scene_guard_scan(req))
+                if isinstance(res, dict) and res.get("ok"):
+                    ok = True
+                    n = len(res.get("scenes") or [])
+                    with self._lock:
+                        self.scene_guard_result = res
+                    extra["scene_guard_result"] = res
+                    msg = f"Scene Guard scan complete: {n} scene(s) flagged."
+                else:
+                    msg = "Cancelled." if self._cancel_event.is_set() else str((res or {}).get("error") or "Scan failed.")
+            except Exception as exc:
+                msg = str(exc)
+                self._emit_log(f"ERROR: {exc}")
+            finally:
+                self._finish_job(ok, msg, extra)
+
+        self._worker_thread = threading.Thread(target=_work, daemon=True)
+        self._worker_thread.start()
+        return True
+
+    def start_scene_guard_apply(self, req: Dict[str, Any]) -> bool:
+        video = str(req.get("video_path") or "")
+        if not self._begin_job("scene_guard_apply", video, "Applying Visual Scene Guard actions..."):
+            return False
+
+        def _work() -> None:
+            ok = False
+            msg = "Cancelled."
+            extra: Dict[str, Any] = {}
+            try:
+                res = self._run_with_stdout_capture(
+                    lambda: scene_guard_engine.run_scene_guard_apply(
+                        video,
+                        list(req.get("scenes") or []),
+                        output_dir=req.get("output_dir") or None,
+                        export_edl=bool(req.get("export_edl", True)),
+                        shift_subtitles=bool(req.get("shift_subtitles", True)),
+                    )
+                )
+                if isinstance(res, dict) and res.get("ok"):
+                    ok = True
+                    out_f = str(res.get("output_file") or "")
+                    with self._lock:
+                        self.output_file = out_f
+                    extra["output_file"] = out_f
+                    extra["scene_guard_apply"] = res
+                    msg = f"Scene Guard output ready ({res.get('encoder', 'copy')})."
+                else:
+                    msg = "Cancelled." if self._cancel_event.is_set() else str((res or {}).get("error") or "Apply failed.")
             except Exception as exc:
                 msg = str(exc)
                 self._emit_log(f"ERROR: {exc}")

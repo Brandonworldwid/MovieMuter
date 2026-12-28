@@ -245,9 +245,10 @@ def main():
             "bandit_dnr", "dbs_tiger_dnr", "bs_roformer", "mel_band_roformer",
             "htdemucs", "htdemucs_ft",
             "large-v3", "large-v3-turbo", "distil-large-v3", "medium.en", "small.en", "base.en",
+            "nudenet_320n", "nudenet_640m", "vit_violence_int8",
         }
         check(
-            "MODEL_CATALOG contains all 12 curated models",
+            "MODEL_CATALOG contains all 15 curated models",
             required_ids.issubset(set(by_id.keys())),
             str(sorted(required_ids - set(by_id.keys()))),
         )

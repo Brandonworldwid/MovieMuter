@@ -51,7 +51,7 @@ export interface MuteHit {
 
 export interface ModelCatalogItem {
   id: string
-  kind: 'whisper' | 'cinema_dnr' | 'music_vocal' | 'htdemucs' | 'aligner' | 'translator' | string
+  kind: 'whisper' | 'cinema_dnr' | 'music_vocal' | 'htdemucs' | 'aligner' | 'translator' | 'vision' | string
   engine_id?: string
   name: string
   repo_id: string
@@ -146,6 +146,7 @@ export interface JobState {
   model_download?: ModelDownloadProgress | null
   benchmark_result?: BenchmarkResult | null
   dubbing_preview_wav?: string
+  scene_guard_result?: SceneGuardScanResult | null
   logs: string[]
   watch_pending: number
 }
@@ -188,6 +189,42 @@ export interface DubbingRuntimeStatus {
   separator_fallback_note?: string
 }
 
+export interface SceneGuardStatus {
+  onnx_available: boolean
+  video_encoder?: string
+  models: Record<string, { available: boolean; path?: string | null }>
+  active_nudity_model?: string
+}
+
+export type SceneGuardAction = 'box_blur' | 'full_blur' | 'blackout' | 'cut' | 'edl_chapter' | 'dismiss'
+
+export interface SceneGuardScene {
+  id: string
+  category: 'nudity' | 'violence' | 'strobe' | string
+  label: string
+  start: number
+  end: number
+  peak_time: number
+  confidence: number
+  boxes: number[][]
+  thumb_file: string
+  action: SceneGuardAction
+  mute_audio: boolean
+}
+
+export interface SceneGuardScanResult {
+  ok: boolean
+  video_path: string
+  fingerprint: string
+  duration: number
+  sensitivity: string
+  nudity_model_used: string
+  frames_scanned: number
+  notes: string[]
+  scanned_at: string
+  scenes: SceneGuardScene[]
+}
+
 export interface HealthInfo {
   version: string
   ffmpeg: {
@@ -218,6 +255,7 @@ export interface HealthInfo {
   }
   phoneme_aligner?: PhonemeAlignerStatus
   dubbing?: DubbingRuntimeStatus
+  scene_guard?: SceneGuardStatus
   busy: boolean
 }
 
@@ -227,6 +265,7 @@ export interface RuntimeStatus {
   htdemucs: HealthInfo['htdemucs']
   phoneme_aligner?: PhonemeAlignerStatus
   dubbing?: DubbingRuntimeStatus
+  scene_guard?: SceneGuardStatus
   separator_engines?: SeparatorEngineInfo[]
   whisper_models: { id: string; path: string; size_mb: number }[]
   hf_cache_dirs: string[]
