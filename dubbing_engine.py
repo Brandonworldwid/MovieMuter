@@ -20,8 +20,10 @@ from typing import Any
 
 import numpy as np
 
+import cuda_manager
 import engine_shared
 import nllb_translator
+import subtitle_censor
 import vocal_separator
 
 _STATUS_LOCK = threading.Lock()
@@ -599,3 +601,286 @@ def remux_dubbed_video(
                 os.remove(tmp_out)
             except OSError:
                 pass
+
+
+def _get_dubbing_worker_path() -> str:
+    candidates: list[str] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.extend([
+            os.path.join(meipass, "workers", "dubbing_worker.py"),
+            os.path.join(meipass, "dubbing_worker.py"),
+        ])
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(sys.executable)
+        candidates.extend([
+            os.path.join(exe_dir, "_internal", "workers", "dubbing_worker.py"),
+            os.path.join(exe_dir, "workers", "dubbing_worker.py"),
+            os.path.join(exe_dir, "dubbing_worker.py"),
+        ])
+    candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dubbing_worker.py"))
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return candidates[-1]
+
+
+def _extract_embedded_srt(movie_path: str, sub_stream_idx: int, out_srt: str) -> bool:
+    res = subprocess.run(
+        [engine_shared.resolve_ffmpeg(), "-nostdin", "-protocol_whitelist", "file,pipe",
+         "-y", "-v", "error", "-i", movie_path, "-map", f"0:s:{int(sub_stream_idx)}",
+         "-vn", "-an", "-dn", "-c:s", "srt", out_srt],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
+        creationflags=engine_shared.SUBPROCESS_FLAGS,
+    )
+    return res.returncode == 0 and os.path.isfile(out_srt) and os.path.getsize(out_srt) > 4
+
+
+def _run_whisper_subtitle_script(
+    dialogue_wav: str,
+    work_dir: str,
+    *,
+    model_name: str,
+    source_lang: str,
+    task: str,
+    offset_sec: float = 0.0,
+) -> list[dict[str, Any]]:
+    wav_16k = os.path.join(work_dir, "dlg_16k.wav")
+    out_srt = os.path.join(work_dir, "whisper_script.srt")
+    cfg_path = os.path.join(work_dir, "whisper_sub_cfg.json")
+    res = subprocess.run(
+        [engine_shared.resolve_ffmpeg(), "-nostdin", "-protocol_whitelist", "file,pipe",
+         "-y", "-v", "error", "-i", dialogue_wav, "-ac", "1", "-ar", "16000",
+         "-c:a", "pcm_s16le", wav_16k],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300,
+        creationflags=engine_shared.SUBPROCESS_FLAGS,
+    )
+    if res.returncode != 0 or not os.path.isfile(wav_16k):
+        raise RuntimeError("Failed to prepare 16 kHz dialogue WAV for Whisper script extraction.")
+
+    cmd = (
+        [os.path.join(os.path.dirname(sys.executable), "subtitle_worker.exe")]
+        if getattr(sys, "frozen", False)
+        else [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "subtitle_worker.py")]
+    )
+    payload = {
+        "audio_path": wav_16k,
+        "output_sub_path": out_srt,
+        "device": "cuda" if cuda_manager.is_cuda_installed() else "cpu",
+        "model_name": model_name,
+        "language": source_lang or "auto",
+        "task": task,
+        "suppress_music": False,
+        "smart_padding": False,
+        "format_type": "srt",
+        "force_transcribe": True,
+        "vad_filter": True,
+    }
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    if not _run_pip_step([*cmd, "--config", cfg_path], f"Running Whisper ({model_name}, task={task})"):
+        raise RuntimeError("Whisper subtitle script extraction failed.")
+    cues = subtitle_censor.parse_srt(subtitle_censor.read_text_auto(out_srt))
+    if offset_sec > 0.0:
+        for c in cues:
+            c["start"] = float(c["start"]) + offset_sec
+            c["end"] = float(c["end"]) + offset_sec
+    return cues
+
+
+def _load_dub_script_cues(
+    movie_path: str,
+    dialogue_wav: str,
+    work_dir: str,
+    *,
+    target_lang: str,
+    source_lang: str,
+    script_mode: str,
+    srt_path: str | None,
+    subtitle_stream_index: int | None,
+    whisper_model: str,
+    preview_start_sec: float | None,
+    preview_end_sec: float | None,
+) -> list[dict[str, Any]]:
+    mode = (script_mode or "auto").strip().lower()
+    raw_cues: list[dict[str, Any]] = []
+    from_external_or_embedded = False
+
+    if mode in ("auto", "subtitle", "nllb") and srt_path and os.path.isfile(srt_path):
+        raw_cues = subtitle_censor.parse_srt(subtitle_censor.read_text_auto(srt_path))
+        from_external_or_embedded = True
+    elif mode in ("auto", "subtitle", "nllb") and subtitle_stream_index is not None:
+        emb_srt = os.path.join(work_dir, "embedded.srt")
+        if _extract_embedded_srt(movie_path, subtitle_stream_index, emb_srt):
+            raw_cues = subtitle_censor.parse_srt(subtitle_censor.read_text_auto(emb_srt))
+            from_external_or_embedded = True
+
+    if not raw_cues:
+        if mode == "subtitle":
+            raise FileNotFoundError("Select a valid target .srt file or embedded text subtitle track.")
+        w_task = "translate" if (target_lang == "en" and mode in ("auto", "whisper_en")) else "transcribe"
+        raw_cues = _run_whisper_subtitle_script(
+            dialogue_wav, work_dir, model_name=whisper_model, source_lang=source_lang,
+            task=w_task, offset_sec=float(preview_start_sec or 0.0),
+        )
+        if w_task == "translate":
+            return prepare_dub_cues(raw_cues, start_sec=preview_start_sec, end_sec=preview_end_sec)
+
+    cues = prepare_dub_cues(raw_cues, start_sec=preview_start_sec, end_sec=preview_end_sec)
+    if not cues:
+        return []
+    need_nllb = mode == "nllb" or (
+        mode == "auto" and not from_external_or_embedded and source_lang != target_lang
+    )
+    if need_nllb:
+        if not source_lang or source_lang == "auto":
+            raise ValueError("Select an explicit Source Language for offline NLLB-200 translation.")
+        if source_lang != target_lang:
+            translated = nllb_translator.translate_lines(
+                [c["text"] for c in cues], source_lang, target_lang
+            )
+            for c, tr in zip(cues, translated):
+                if tr.strip():
+                    c["text"] = tr.strip()
+    return cues
+
+
+def _measure_cue_ref_rms(dialogue_arr: np.ndarray, sr: int, cues: list[dict[str, Any]], offset_sec: float) -> None:
+    n_tot = dialogue_arr.shape[1]
+    for cue in cues:
+        s_i = max(0, int(round((float(cue["ref_start"]) - offset_sec) * sr)))
+        e_i = min(n_tot, int(round((float(cue["ref_end"]) - offset_sec) * sr)))
+        if e_i > s_i:
+            seg = dialogue_arr[:, s_i:e_i]
+            cue["ref_rms"] = float(np.sqrt(np.mean(seg * seg)))
+        else:
+            cue["ref_rms"] = 0.0
+
+
+def run_dubbing_pipeline(
+    movie_path: str,
+    *,
+    target_lang: str,
+    source_lang: str = "auto",
+    script_mode: str = "auto",
+    srt_path: str | None = None,
+    subtitle_stream_index: int | None = None,
+    audio_track_index: int = 0,
+    separator_engine: str | None = None,
+    whisper_model: str | None = None,
+    exaggeration: float = 0.5,
+    cfg_weight: float = 0.3,
+    make_default: bool = True,
+    keep_original_audio: bool = True,
+    preview_start_sec: float | None = None,
+    preview_duration_sec: float | None = 30.0,
+    output_path: str | None = None,
+) -> dict[str, Any]:
+    """Run local AI voice-clone dubbing (30s preview WAV or lossless full-movie MKV)."""
+    if not movie_path or not os.path.isfile(movie_path):
+        raise FileNotFoundError(f"Video file not found: {movie_path}")
+    if not nllb_translator.get_language_info(target_lang):
+        raise ValueError(f"Unsupported target language: {target_lang}")
+    status = get_dubbing_status()
+    if not status.get("available"):
+        raise RuntimeError("Chatterbox Multilingual runtime is not installed in dubbing_venv.")
+
+    cfg = _load_cfg()
+    active_sep = (separator_engine or cfg.get("vocal_separator_engine") or "htdemucs").strip().lower()
+    active_whisper = (whisper_model or cfg.get("whisper_model") or "base.en").strip()
+    media = engine_shared.probe_media(movie_path)
+    total_dur = float(media.get("duration") or 0.0)
+    tracks = media.get("audio_tracks") or []
+    t_idx = max(0, min(int(audio_track_index), len(tracks) - 1)) if tracks else 0
+    t_start = tracks[t_idx].get("start_time") if tracks else None
+
+    is_preview = preview_start_sec is not None
+    win_s = max(0.0, float(preview_start_sec)) if is_preview else None
+    win_e = (win_s + max(5.0, float(preview_duration_sec or 30.0))) if is_preview and win_s is not None else None
+    if is_preview and total_dur > 0 and win_e is not None:
+        win_e = min(total_dur, win_e)
+
+    work_dir = tempfile.mkdtemp(prefix="mm_dub_")
+    try:
+        dlg_wav = os.path.join(work_dir, "dialogue.wav")
+        bed_wav = os.path.join(work_dir, "bed.wav")
+        print("[STEP] 1", flush=True)
+        print("[PROGRESS] 5", flush=True)
+        if not vocal_separator.separate_stems(
+            movie_path, dlg_wav, bed_wav,
+            stream_index=t_idx, start_sec=win_s, end_sec=win_e,
+            audio_start_time=t_start, total_duration=total_dur,
+            progress_range=(5, 32), engine=active_sep,
+        ):
+            raise RuntimeError("Stem separation failed — check AI separation runtime & logs.")
+
+        print("[STEP] 2", flush=True)
+        cues = _load_dub_script_cues(
+            movie_path, dlg_wav, work_dir,
+            target_lang=target_lang, source_lang=source_lang, script_mode=script_mode,
+            srt_path=srt_path, subtitle_stream_index=subtitle_stream_index,
+            whisper_model=active_whisper, preview_start_sec=win_s, preview_end_sec=win_e,
+        )
+        if not cues:
+            raise RuntimeError("No dialogue cues found in the selected range or script.")
+
+        offset = float(win_s or 0.0)
+        cues = select_reference_windows(cues, total_duration=total_dur or None)
+        dlg_arr, dlg_sr = _read_wav_float32(dlg_wav)
+        _measure_cue_ref_rms(dlg_arr, dlg_sr, cues, offset)
+
+        cues_dir = os.path.join(work_dir, "cues")
+        os.makedirs(cues_dir, exist_ok=True)
+        job_json = os.path.join(work_dir, "dub_job.json")
+        out_json = os.path.join(work_dir, "dub_out.json")
+        with open(job_json, "w", encoding="utf-8") as f:
+            json.dump({
+                "dialogue_wav": dlg_wav,
+                "offset_sec": offset,
+                "cues": cues,
+                "output_dir": cues_dir,
+                "output_json": out_json,
+                "target_lang": target_lang,
+                "exaggeration": float(exaggeration),
+                "cfg_weight": float(cfg_weight),
+                "progress_range": [38, 86],
+            }, f)
+
+        print("[STEP] 3", flush=True)
+        worker_script = _get_dubbing_worker_path()
+        if not _run_pip_step(
+            [status["python_path"], "-P", worker_script, job_json],
+            f"Synthesizing {len(cues)} dubbed cue(s) in '{target_lang}' via Chatterbox Multilingual",
+        ):
+            raise RuntimeError("Chatterbox voice-clone synthesis failed.")
+        with open(out_json, "r", encoding="utf-8") as f:
+            synth_items = list(json.load(f).get("cues") or [])
+
+        print("[STEP] 4", flush=True)
+        dub_wav = os.path.join(work_dir, "dubbed_mix.wav")
+        clip_dur = (win_e - win_s) if (is_preview and win_s is not None and win_e is not None) else None
+        if not assemble_dubbed_audio(
+            bed_wav, synth_items, dub_wav,
+            clip_offset_sec=offset, total_dur_sec=clip_dur,
+        ):
+            raise RuntimeError("Failed to assemble dubbed audio track.")
+
+        dubbed_count = sum(1 for c in synth_items if c.get("wav_path"))
+        if is_preview:
+            base = engine_shared.sanitize_filename(os.path.splitext(os.path.basename(movie_path))[0])[:40]
+            prev_path = os.path.join(get_dubbing_previews_dir(), f"{base}_{target_lang}_{int(offset)}s.wav")
+            shutil.copy2(dub_wav, prev_path)
+            print("[PROGRESS] 100", flush=True)
+            return {"ok": True, "preview_wav": prev_path, "cues_dubbed": dubbed_count}
+
+        final_out = output_path or build_dub_output_path(movie_path, target_lang)
+        if not remux_dubbed_video(
+            movie_path, dub_wav, final_out,
+            target_lang=target_lang, make_default=make_default,
+            keep_original_audio=keep_original_audio, pre_probed_media=media,
+        ):
+            raise RuntimeError("Failed to remux dubbed audio track into video.")
+        print("[PROGRESS] 100", flush=True)
+        return {"ok": True, "output_file": final_out, "cues_dubbed": dubbed_count}
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
