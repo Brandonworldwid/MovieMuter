@@ -3,6 +3,7 @@ import {
   AudioWaveform,
   Captions,
   FolderEdit,
+  Languages,
   Settings,
   ShieldCheck,
   Wifi,
@@ -21,13 +22,14 @@ import type {
   SettingsMap,
   UpdateInfo,
 } from './lib/types'
+import { DubbingPage } from './pages/DubbingPage'
 import { MuterPage } from './pages/MuterPage'
 import { RenamerPage } from './pages/RenamerPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { SubtitlesPage } from './pages/SubtitlesPage'
 import { VerifyStudioPage } from './pages/VerifyStudioPage'
 
-type NavPage = 'muter' | 'verify' | 'subtitles' | 'renamer' | 'settings'
+type NavPage = 'muter' | 'verify' | 'subtitles' | 'dubbing' | 'renamer' | 'settings'
 
 interface ToastItem {
   id: number
@@ -52,6 +54,7 @@ const EMPTY_JOB: JobState = {
   last_error: '',
   model_download: null,
   benchmark_result: null,
+  dubbing_preview_wav: '',
   logs: [],
   watch_pending: 0,
 }
@@ -168,6 +171,7 @@ export default function App() {
             eta_label: '',
             ...(evt.job_type === 'analyze' ? { word_counts: {}, detected_mutes: [], output_file: '' } : {}),
             ...(evt.job_type === 'mute' ? { detected_mutes: [], output_file: '' } : {}),
+            ...(evt.job_type === 'dubbing_preview' ? { dubbing_preview_wav: '' } : {}),
           }))
         } else if (evt.type === 'job_done') {
           setJob((prev) => ({
@@ -179,6 +183,7 @@ export default function App() {
             eta_label: '',
             model_download: null,
             output_file: evt.output_file || prev.output_file,
+            dubbing_preview_wav: evt.dubbing_preview_wav ?? prev.dubbing_preview_wav,
             word_counts: evt.word_counts || prev.word_counts,
             detected_mutes: evt.detected_mutes || prev.detected_mutes,
             benchmark_result: evt.benchmark_result || prev.benchmark_result,
@@ -187,6 +192,7 @@ export default function App() {
           if (
             evt.job_type === 'cuda_install' ||
             evt.job_type === 'htdemucs_install' ||
+            evt.job_type === 'dubbing_install' ||
             evt.job_type === 'model_download'
           ) {
             api.get<RuntimeStatus>('/api/runtime/status?refresh=true').then(setRuntime).catch(() => {})
@@ -367,6 +373,7 @@ export default function App() {
     { id: 'muter', label: 'Muter', icon: ShieldCheck },
     { id: 'verify', label: 'Verify Studio', icon: AudioWaveform },
     { id: 'subtitles', label: 'Subtitles', icon: Captions },
+    { id: 'dubbing', label: 'Dubbing', icon: Languages },
     { id: 'renamer', label: 'Smart Renamer', icon: FolderEdit },
     { id: 'settings', label: 'Settings', icon: Settings },
   ]
@@ -533,6 +540,18 @@ export default function App() {
           )}
 
           {page === 'subtitles' && <SubtitlesPage job={job} onCancel={cancelJob} onToast={toast} />}
+
+          {page === 'dubbing' && (
+            <DubbingPage
+              health={health}
+              settings={settings}
+              job={job}
+              onCancel={cancelJob}
+              onOpenSettings={() => setPage('settings')}
+              onUpdateSetting={updateSettings}
+              onToast={toast}
+            />
+          )}
 
           {page === 'renamer' && <RenamerPage onToast={toast} />}
 

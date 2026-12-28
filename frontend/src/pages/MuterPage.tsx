@@ -25,7 +25,14 @@ import {
   Zap,
 } from 'lucide-react'
 import { Toggle } from '../components/Toggle'
-import { basename, nativeOpenPath, nativePickFiles, nativePickFolder, nativeReveal } from '../lib/api'
+import {
+  basename,
+  nativeOpenPath,
+  nativePickFiles,
+  nativePickFolder,
+  nativeReveal,
+  resolveSeparatorFallbackLabel,
+} from '../lib/api'
 import { useCensorPreview } from '../lib/audioPreview'
 import type { HealthInfo, JobState, MediaProbe, SettingsMap } from '../lib/types'
 
@@ -740,7 +747,9 @@ export function MuterPage({
 
               {audioMode === 'htdemucs' && health?.htdemucs?.available && activeSepEngine !== 'htdemucs' && !activeSepAvailable && (
                 <p className="text-xs text-[var(--warning)] bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded-xl px-4 py-2.5 leading-relaxed">
-                  {activeSepLabel} is not downloaded yet — runs will fall back to HTDemucs until you download it in Settings → AI & Runtimes.
+                  {activeSepLabel} is not downloaded yet — runs will fall back to{' '}
+                  {resolveSeparatorFallbackLabel(activeSepEngine, activeSepEngine, sepEngineMap)}{' '}
+                  until you download it in Settings → AI & Runtimes.
                 </p>
               )}
 
