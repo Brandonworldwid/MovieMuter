@@ -79,6 +79,7 @@ export function UpdateModal({
 
         <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/35">
           <button
+            type="button"
             onClick={onClose}
             className="h-10 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
           >
@@ -86,6 +87,7 @@ export function UpdateModal({
           </button>
           {info.release_url && (
             <button
+              type="button"
               onClick={() => nativeOpenUrl(info.release_url!)}
               className="h-10 flex items-center gap-2 px-4 rounded-xl text-sm font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
             >
@@ -95,6 +97,7 @@ export function UpdateModal({
           )}
           {installerPath ? (
             <button
+              type="button"
               onClick={onLaunch}
               className="h-10 px-5 rounded-xl text-sm font-semibold bg-[var(--success)] text-black hover:brightness-110 transition cursor-pointer"
             >
@@ -102,6 +105,7 @@ export function UpdateModal({
             </button>
           ) : info.download_url ? (
             <button
+              type="button"
               disabled={downloading}
               onClick={onDownload}
               className="h-10 flex items-center gap-2 px-5 rounded-xl text-sm font-semibold bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 transition cursor-pointer"

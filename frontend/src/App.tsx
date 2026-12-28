@@ -409,6 +409,7 @@ export default function App() {
             const showRedoBadge = id === 'verify' && job.prompt_redo > 0
             return (
               <button
+                type="button"
                 key={id}
                 onClick={() => setPage(id)}
                 className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-medium transition cursor-pointer ${
@@ -441,6 +442,7 @@ export default function App() {
         {/* Clickable System Status Card */}
         <div className="p-3 border-t border-[var(--border-subtle)]">
           <button
+            type="button"
             onClick={() => setPage('settings')}
             title="Open Settings → AI & Runtimes"
             className="w-full rounded-xl bg-[var(--bg-elevated)]/65 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-3 space-y-2 text-xs transition cursor-pointer text-left"

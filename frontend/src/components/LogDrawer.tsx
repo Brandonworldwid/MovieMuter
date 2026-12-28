@@ -64,6 +64,7 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
     <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0">
       <div className="flex items-center justify-between px-5 h-10 select-none gap-3">
         <button
+          type="button"
           onClick={onToggle}
           className="flex items-center gap-2.5 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer min-w-0"
         >
@@ -102,6 +103,7 @@ export function LogDrawer({ logs, open, onToggle, onClear, busy, statusText }: L
                   ] as const
                 ).map(([id, label]) => (
                   <button
+                    type="button"
                     key={id}
                     onClick={() => setFilter(id)}
                     className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition cursor-pointer ${
