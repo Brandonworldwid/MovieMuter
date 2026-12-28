@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   AudioWaveform,
   Captions,
+  Clapperboard,
   FolderEdit,
   Languages,
   Settings,
@@ -29,9 +30,10 @@ import { RenamerPage } from './pages/RenamerPage'
 import { SceneGuardPage } from './pages/SceneGuardPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { SubtitlesPage } from './pages/SubtitlesPage'
+import { TrailerPage } from './pages/TrailerPage'
 import { VerifyStudioPage } from './pages/VerifyStudioPage'
 
-type NavPage = 'muter' | 'verify' | 'sceneguard' | 'subtitles' | 'dubbing' | 'renamer' | 'settings'
+type NavPage = 'muter' | 'verify' | 'sceneguard' | 'trailer' | 'subtitles' | 'dubbing' | 'renamer' | 'settings'
 
 interface ToastItem {
   id: number
@@ -58,6 +60,7 @@ const EMPTY_JOB: JobState = {
   benchmark_result: null,
   dubbing_preview_wav: '',
   scene_guard_result: null,
+  trailer_result: null,
   logs: [],
   watch_pending: 0,
 }
@@ -188,6 +191,7 @@ export default function App() {
             output_file: evt.output_file || prev.output_file,
             dubbing_preview_wav: evt.dubbing_preview_wav ?? prev.dubbing_preview_wav,
             scene_guard_result: evt.scene_guard_result ?? prev.scene_guard_result,
+            trailer_result: evt.trailer_result ?? prev.trailer_result,
             word_counts: evt.word_counts || prev.word_counts,
             detected_mutes: evt.detected_mutes || prev.detected_mutes,
             benchmark_result: evt.benchmark_result || prev.benchmark_result,
@@ -383,6 +387,7 @@ export default function App() {
     { id: 'muter', label: 'Muter', icon: ShieldCheck },
     { id: 'verify', label: 'Verify Studio', icon: AudioWaveform },
     { id: 'sceneguard', label: 'Scene Guard', icon: ShieldAlert },
+    { id: 'trailer', label: 'Trailer Studio', icon: Clapperboard },
     { id: 'subtitles', label: 'Subtitles', icon: Captions },
     { id: 'dubbing', label: 'Dubbing', icon: Languages },
     { id: 'renamer', label: 'Smart Renamer', icon: FolderEdit },
@@ -414,7 +419,10 @@ export default function App() {
               (id === 'muter' && job.busy && (job.job_type === 'analyze' || job.job_type === 'mute')) ||
               (id === 'sceneguard' &&
                 job.busy &&
-                (job.job_type === 'scene_guard_scan' || job.job_type === 'scene_guard_apply'))
+                (job.job_type === 'scene_guard_scan' || job.job_type === 'scene_guard_apply')) ||
+              (id === 'trailer' &&
+                job.busy &&
+                (job.job_type === 'trailer_analyze' || job.job_type === 'trailer_render'))
             const showRedoBadge = id === 'verify' && job.prompt_redo > 0
             return (
               <button
@@ -565,6 +573,16 @@ export default function App() {
               job={job}
               onCancel={cancelJob}
               onOpenSettings={() => setPage('settings')}
+              onToast={toast}
+            />
+          )}
+
+          {page === 'trailer' && (
+            <TrailerPage
+              currentMovie={media?.path || job.current_movie}
+              latestOutputFile={job.output_file}
+              job={job}
+              onCancel={cancelJob}
               onToast={toast}
             />
           )}

@@ -33,6 +33,7 @@ import vocal_separator
 from backend.jobs import EventHub, JobManager, load_settings_dict
 from backend.routes_scene_guard import register_scene_guard_routes
 from backend.routes_tools import register_tools_routes
+from backend.routes_trailer import register_trailer_routes
 from backend.schemas import (
     AnalyzeRequest,
     DubbingRunRequest,
@@ -655,6 +656,7 @@ def create_app(frontend_dist: Optional[str] = None, auth_token: Optional[str] = 
 
     register_tools_routes(app, jobs)
     register_scene_guard_routes(app, jobs)
+    register_trailer_routes(app, jobs)
 
     # ── WebSocket Live Events ───────────────────────────────────────────────
     @app.websocket("/ws/events")
