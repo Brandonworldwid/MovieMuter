@@ -429,6 +429,26 @@ def main():
             )
             check("scene_guard_scan_missing_movie_404", r_sg_miss.status_code == 404, f"status={r_sg_miss.status_code}")
 
+            # 18. Trailer Studio endpoints and thumbnail traversal protection
+            r_tr_cmiss = client.get("/api/trailer/cache", params={"path": os.path.join(work, "missing_tr.mkv")}, headers=headers)
+            check("trailer_cache_missing_file_404", r_tr_cmiss.status_code == 404, f"status={r_tr_cmiss.status_code}")
+            r_tr_cempty = client.get("/api/trailer/cache", params={"path": src_mkv}, headers=headers)
+            check(
+                "trailer_cache_uncached_ok",
+                r_tr_cempty.status_code == 200 and r_tr_cempty.json().get("found") is False,
+                str(r_tr_cempty.text),
+            )
+            r_tr_amiss = client.post("/api/trailer/analyze", headers=headers, json={"video_path": os.path.join(work, "missing_tr.mkv")})
+            check("trailer_analyze_missing_movie_404", r_tr_amiss.status_code == 404, f"status={r_tr_amiss.status_code}")
+            r_tr_rmiss = client.post("/api/trailer/render", headers=headers, json={"video_path": os.path.join(work, "missing_tr.mkv"), "clips": []})
+            check("trailer_render_missing_movie_404", r_tr_rmiss.status_code == 404, f"status={r_tr_rmiss.status_code}")
+            r_tr_rempty = client.post("/api/trailer/render", headers=headers, json={"video_path": src_mkv, "clips": []})
+            check("trailer_render_empty_clips_400", r_tr_rempty.status_code == 400, f"status={r_tr_rempty.status_code}")
+            r_tr_trav = client.get("/api/trailer/thumb/..%2F..%2Fetc%2Fpasswd", headers=headers)
+            check("trailer_thumb_rejects_traversal", r_tr_trav.status_code in (400, 404), f"status={r_tr_trav.status_code}")
+            r_tr_ext = client.get("/api/trailer/thumb/bad.txt", headers=headers)
+            check("trailer_thumb_rejects_non_jpg", r_tr_ext.status_code in (400, 404), f"status={r_tr_ext.status_code}")
+
         print(f"\nSUMMARY: {PASS} passed, {FAIL} failed")
         if FAIL:
             sys.exit(1)
