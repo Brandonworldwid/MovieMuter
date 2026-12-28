@@ -51,14 +51,32 @@ export interface MuteHit {
 
 export interface ModelCatalogItem {
   id: string
-  kind: 'whisper' | 'htdemucs' | string
+  kind: 'whisper' | 'cinema_dnr' | 'music_vocal' | 'htdemucs' | string
+  engine_id?: string
   name: string
   repo_id: string
   description: string
+  benchmark?: string
+  recommended_for?: string
+  pros?: string[]
+  cons?: string[]
   est_size_mb: number
   installed: boolean
   size_mb: number
   path: string
+}
+
+export interface SeparatorEngineInfo {
+  id: string
+  name: string
+  short_name: string
+  category: 'cinema_dnr' | 'music_vocal' | 'htdemucs' | string
+  model_id: string
+  benchmark: string
+  recommended_for: string
+  description: string
+  pros: string[]
+  cons: string[]
 }
 
 export interface ModelCatalogResponse {
@@ -149,6 +167,15 @@ export interface HealthInfo {
     cache_dir?: string
     base_model_path?: string
     ft_vocals_model_path?: string
+    engines?: Record<
+      string,
+      {
+        available: boolean
+        model_path?: string | null
+        ft_model_path?: string | null
+        config_path?: string | null
+      }
+    >
   }
   busy: boolean
 }
@@ -157,6 +184,7 @@ export interface RuntimeStatus {
   cuda_installed: boolean
   cuda_dir: string
   htdemucs: HealthInfo['htdemucs']
+  separator_engines?: SeparatorEngineInfo[]
   whisper_models: { id: string; path: string; size_mb: number }[]
   hf_cache_dirs: string[]
 }
@@ -179,6 +207,7 @@ export interface SettingsMap {
   dialogue_boost: boolean
   vocal_separation: boolean
   vocal_only_mute: boolean
+  vocal_separator_engine?: string
   center_only_mute: boolean
   fast_htdemucs_gate: boolean
   mute_mode: string
