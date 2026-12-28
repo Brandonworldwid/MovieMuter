@@ -141,6 +141,39 @@ def _load_ort_session(model_path: str) -> Any:
     return ort.InferenceSession(model_path, providers=providers or ["CPUExecutionProvider"])
 
 
+def _probe_video_dims(video_path: str) -> tuple[int, int]:
+    """Return auto-rotated (width, height) via ffprobe."""
+    cmd = [
+        engine_shared.resolve_ffprobe(), "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height:stream_tags=rotate:stream_side_data=rotation",
+        "-of", "json", video_path,
+    ]
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15, creationflags=engine_shared.SUBPROCESS_FLAGS)
+        data = json.loads(res.stdout or "{}") if res.returncode == 0 else {}
+        st = (data.get("streams") or [{}])[0]
+        w, h = int(st.get("width") or 1280), int(st.get("height") or 720)
+        rot = 0
+        if (st.get("tags") or {}).get("rotate") is not None:
+            rot = int(round(float(st["tags"]["rotate"])))
+        for sd in (st.get("side_data_list") or []):
+            if sd.get("rotation") is not None:
+                rot = int(round(float(sd["rotation"])))
+        return (h, w) if abs(rot) % 180 == 90 else (w, h)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError):
+        return 1280, 720
+
+
+def compute_scan_size(orig_w: int, orig_h: int, max_side: int) -> tuple[int, int]:
+    """Compute even aspect-preserving (width, height) fitting inside max_side."""
+    ow = max(2, int(orig_w or 1280))
+    oh = max(2, int(orig_h or 720))
+    scale = float(max_side) / float(max(ow, oh))
+    w = max(16, int(round(ow * scale)) & ~1)
+    h = max(16, int(round(oh * scale)) & ~1)
+    return w, h
+
+
 def _run_onnx_scan_pass(
     video_path: str,
     duration: float,
@@ -150,9 +183,11 @@ def _run_onnx_scan_pass(
     nudity_size: int,
     violence_sess: Any,
     prog_range: tuple[int, int],
+    orig_dims: tuple[int, int] = (1280, 720),
 ) -> tuple[list[dict[str, Any]], int]:
     """Single FFmpeg RGB pipe pass running NudeNet and/or ViT Violence ONNX."""
-    w, h = (640, 360) if nudity_size >= 640 else (384, 216)
+    max_side = 640 if nudity_size >= 640 else 384
+    w, h = compute_scan_size(orig_dims[0], orig_dims[1], max_side)
     frame_bytes = w * h * 3
     hits: list[dict[str, Any]] = []
     n_in = nudity_sess.get_inputs()[0].name if nudity_sess else ""
@@ -292,8 +327,9 @@ def run_scene_scan_in_worker(cfg: dict[str, Any]) -> dict[str, Any]:
     hits: list[dict[str, Any]] = []
     frames_scanned = 0
     if nudity_sess is not None or violence_sess is not None:
+        orig_dims = _probe_video_dims(video_path)
         print(f"INFO: Running ONNX visual scan at {sample_fps:.1f} fps...", flush=True)
-        o_hits, frames_scanned = _run_onnx_scan_pass(video_path, duration, sample_fps, preset, nudity_sess, nudity_size, violence_sess, (5, 70))
+        o_hits, frames_scanned = _run_onnx_scan_pass(video_path, duration, sample_fps, preset, nudity_sess, nudity_size, violence_sess, (5, 70), orig_dims=orig_dims)
         hits.extend(o_hits)
     if cfg.get("detect_strobe", True) and not engine_shared.is_cancelled():
         print("INFO: Running deterministic WCAG strobe flash scan (10 fps)...", flush=True)

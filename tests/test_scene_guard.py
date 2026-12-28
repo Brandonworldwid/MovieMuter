@@ -21,6 +21,7 @@ import scene_guard_detectors as det
 import scene_guard_engine
 import scene_guard_render as render
 import scene_guard_subs as subs
+import scene_guard_worker as worker
 
 PASS = 0
 FAIL = 0
@@ -137,21 +138,37 @@ def test_strobe_and_merging() -> None:
     merged = det.merge_frame_hits_to_scenes(hits, merge_gap_sec=3.0, pad_before=1.0, pad_after=1.5, duration=60.0, default_action="auto")
     check("merge_groups_and_selects_actions", len(merged) == 2 and merged[0]["action"] == "box_blur" and merged[1]["action"] == "full_blur" and merged[0]["peak_time"] == 12.0, str(merged))
 
-    # Fast scale-blur filter regression checks (never slow boxblur=20:2)
+    # O(1) shared-blur filter regression checks (opaque area downscale, no slow boxblur)
     fc_small, _ = render.build_visual_filter_for_segment(
         0.0, 10.0, [{"start": 2.0, "end": 5.0, "boxes": [[0.1, 0.1, 0.2, 0.2]], "action": "box_blur"}], 1920, 1080
     )
-    check("filter_small_box_uses_fast_scale_overlay", "boxblur" not in fc_small and "flags=fast_bilinear" in fc_small and "overlay=" in fc_small, fc_small)
+    check("filter_small_box_uses_area_blur_overlay", "boxblur" not in fc_small and "flags=area" in fc_small and "overlay=" in fc_small, fc_small)
 
     fc_wide_full, _ = render.build_visual_filter_for_segment(
         0.0, 10.0, [{"start": 0.0, "end": 10.0, "boxes": [[0.0, 0.0, 0.93, 0.97]], "action": "box_blur"}], 1920, 1080
     )
-    check("filter_wide_full_seg_bypasses_overlay", "boxblur" not in fc_wide_full and "flags=fast_bilinear" in fc_wide_full and "overlay=" not in fc_wide_full and "split=" not in fc_wide_full, fc_wide_full)
+    check("filter_wide_full_seg_bypasses_overlay", "boxblur" not in fc_wide_full and "flags=area" in fc_wide_full and "overlay=" not in fc_wide_full and "split=" not in fc_wide_full, fc_wide_full)
 
-    fc_partial_full, _ = render.build_visual_filter_for_segment(
-        0.0, 10.0, [{"start": 2.0, "end": 5.0, "boxes": [], "action": "full_blur"}], 1920, 1080
+    fc_multi_full, _ = render.build_visual_filter_for_segment(
+        0.0, 10.0, [
+            {"start": 1.0, "end": 3.0, "boxes": [], "action": "full_blur"},
+            {"start": 5.0, "end": 7.0, "boxes": [], "action": "full_blur"},
+        ], 1920, 1080
     )
-    check("filter_partial_full_blur_uses_enable_overlay", "boxblur" not in fc_partial_full and "flags=fast_bilinear" in fc_partial_full and "enable='between(t,2.000,5.000)'" in fc_partial_full, fc_partial_full)
+    check("filter_multi_full_shares_single_blur_overlay", fc_multi_full.count("flags=area") == 1 and "between(t,1.000,3.000)+between(t,5.000,7.000)" in fc_multi_full, fc_multi_full)
+    check("scan_size_preserves_portrait_aspect", worker.compute_scan_size(1080, 1920, 384) == (216, 384) and worker.compute_scan_size(1920, 1080, 384) == (384, 216))
+
+
+def _frame_stats(media_path: str, t_sec: float, w: int, h: int) -> tuple[float, float]:
+    """Return (mean_luma, horiz_edge_energy) for a single frame at t_sec."""
+    ff = engine_shared.resolve_ffmpeg()
+    res = subprocess.run(
+        [ff, "-nostdin", "-v", "error", "-ss", str(t_sec), "-i", media_path, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True,
+    )
+    arr = np.frombuffer(res.stdout, dtype=np.uint8).reshape((h, w)).astype(np.float32)
+    edge = float(np.mean(np.abs(np.diff(arr, axis=1))))
+    return float(np.mean(arr)), edge
 
 
 def test_real_ffmpeg_rendering() -> None:
@@ -189,11 +206,31 @@ def test_real_ffmpeg_rendering() -> None:
         check("smart_gop_visual_render_ok", bool(vis_ok), str(res_vis))
         if vis_ok:
             vis_info = render.probe_video_stream_info(res_vis["output_file"])
-            check("smart_gop_preserves_duration", abs(vis_info["duration"] - 6.0) < 0.35, str(vis_info))
+            check("single_pass_preserves_exact_duration", abs(vis_info["duration"] - 6.0) < 0.15, str(vis_info))
+            _, edge_clean = _frame_stats(res_vis["output_file"], 0.1, 320, 240)
+            _, edge_full_blur = _frame_stats(res_vis["output_file"], 2.7, 320, 240)
+            mean_blk, _ = _frame_stats(res_vis["output_file"], 4.5, 320, 240)
+            check("full_blur_reduces_sharpness_at_exact_time", edge_full_blur < edge_clean * 0.65, f"clean={edge_clean:.2f}, blur={edge_full_blur:.2f}")
+            check("blackout_frame_is_black_at_exact_time", mean_blk < 5.0, f"mean={mean_blk:.2f}")
             rms_clean = _audio_rms(res_vis["output_file"], 0.6, 0.6)
             rms_blk = _audio_rms(res_vis["output_file"], 4.3, 0.6)
             drop_db = 20.0 * math.log10(max(rms_clean, 1.0) / max(rms_blk, 1e-3))
             check("blackout_mutes_audio_rms", drop_db > 25.0, f"clean={rms_clean:.1f}, blk={rms_blk:.1f}, drop={drop_db:.1f}dB")
+
+        # 2b. Portrait video (160x288) exact timing & blur check
+        port_src = os.path.join(work, "Portrait.mkv")
+        ff = engine_shared.resolve_ffmpeg()
+        subprocess.run(
+            [ff, "-nostdin", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x288:r=25:d=10", "-f", "lavfi", "-i", "sine=f=440:r=44100:d=10", "-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac", port_src],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=True,
+        )
+        res_port = render.apply_scene_guard(
+            port_src,
+            [{"id": "sg_001", "category": "nudity", "label": "BOX", "start": 3.0, "end": 5.5, "boxes": [[0.1, 0.2, 0.5, 0.5]], "action": "box_blur", "mute_audio": False}],
+            output_dir=os.path.join(work, "port_out"), export_edl=False, shift_subtitles=False,
+        )
+        port_info = render.probe_video_stream_info(res_port["output_file"]) if res_port.get("ok") else {}
+        check("portrait_render_exact_duration_and_dims", res_port.get("ok") and port_info.get("width") == 160 and port_info.get("height") == 288 and abs(port_info.get("duration", 0.0) - 10.0) < 0.15, str(port_info))
 
         # 3. Cut / Skip [2.0, 4.0] + sidecar .srt timestamp shift
         cut_dir = os.path.join(work, "cut_out")
