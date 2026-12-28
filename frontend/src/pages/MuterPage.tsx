@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { Toggle } from '../components/Toggle'
 import { basename, nativeOpenPath, nativePickFiles, nativePickFolder, nativeReveal } from '../lib/api'
+import { useCensorPreview } from '../lib/audioPreview'
 import type { HealthInfo, JobState, MediaProbe, SettingsMap } from '../lib/types'
 
 interface MuterPageProps {
@@ -105,6 +106,24 @@ export function MuterPage({
   const [savingPreset, setSavingPreset] = useState(false)
   const [newPresetName, setNewPresetName] = useState('')
   const [wordFilter, setWordFilter] = useState('')
+  const [previewNote, setPreviewNote] = useState('')
+  const preview = useCensorPreview((msg) => setPreviewNote(msg))
+
+  const handlePreviewCurrentEffect = () => {
+    const mode = settings?.mute_mode || 'silence'
+    setPreviewNote('')
+    if (mode === 'silence') {
+      setPreviewNote('Silence mutes flagged words cleanly to 0 dB (silent drop).')
+    } else if (mode === 'custom_wav' && !(settings?.custom_bleep_wav || '').trim()) {
+      setPreviewNote('Select a custom .WAV file in Settings → Audio & Output first.')
+      return
+    }
+    preview.togglePlay('muter_effect', {
+      effect: mode,
+      bleepStyle: mode === 'bleep' ? '1000hz' : settings?.bleep_style,
+      customWav: settings?.custom_bleep_wav,
+    })
+  }
 
   const wordCounts = useMemo(() => {
     if (Object.keys(job.word_counts).length > 0) return job.word_counts
@@ -582,7 +601,11 @@ export function MuterPage({
                   <span className="text-xs text-[var(--text-muted)]">Censor effect:</span>
                   <select
                     value={settings?.mute_mode || 'silence'}
-                    onChange={(e) => onUpdateSetting({ mute_mode: e.target.value })}
+                    onChange={(e) => {
+                      preview.stop()
+                      setPreviewNote('')
+                      onUpdateSetting({ mute_mode: e.target.value })
+                    }}
                     disabled={job.busy}
                     className="h-9 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-[13px]"
                   >
@@ -592,8 +615,30 @@ export function MuterPage({
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    title="Preview selected censor effect"
+                    aria-label="Preview selected censor effect"
+                    onClick={handlePreviewCurrentEffect}
+                    className={`h-9 w-9 rounded-lg inline-flex items-center justify-center border shrink-0 transition cursor-pointer ${
+                      preview.playingKey === 'muter_effect'
+                        ? 'bg-[var(--danger)] border-[var(--danger)] text-white'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white'
+                    }`}
+                  >
+                    {preview.playingKey === 'muter_effect' ? (
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    )}
+                  </button>
                 </div>
               </div>
+              {previewNote && (
+                <p className="text-xs text-[var(--text-muted)] bg-[var(--bg-elevated)]/60 border border-[var(--border-subtle)] rounded-lg px-3 py-1.5">
+                  {previewNote}
+                </p>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button

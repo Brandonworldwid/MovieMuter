@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Gauge,
   HardDrive,
+  Play,
   RefreshCw,
   Save,
   Sliders,
@@ -19,6 +20,7 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { Toggle } from '../components/Toggle'
 import { api, nativePickFiles, nativePickFolder } from '../lib/api'
+import { useCensorPreview } from '../lib/audioPreview'
 import type {
   JobState,
   ModelCatalogItem,
@@ -69,6 +71,25 @@ export function SettingsPage({
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null)
   const [deletingId, setDeletingId] = useState('')
   const prevJobTypeRef = useRef(job.job_type)
+  const preview = useCensorPreview((msg) => onToast(msg, 'error'))
+
+  const handlePreviewEffect = (
+    key: string,
+    effect: string,
+    opts?: { bleepStyle?: string; customWav?: string }
+  ) => {
+    if (effect === 'silence') {
+      onToast('Silence mutes flagged words cleanly to 0 dB (silent drop).', 'info')
+    } else if (effect === 'custom_wav' && !(opts?.customWav || '').trim()) {
+      onToast('Select a custom .WAV file first.', 'info')
+      return
+    }
+    preview.togglePlay(key, {
+      effect,
+      bleepStyle: opts?.bleepStyle,
+      customWav: opts?.customWav,
+    })
+  }
 
   const refreshCatalog = useCallback(async () => {
     try {
@@ -302,33 +323,115 @@ export function SettingsPage({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
               <h2 className="text-sm font-semibold">Censor Effect & Timing</h2>
+              <div className="space-y-2">
+                <span className="text-xs text-[var(--text-muted)] block">Mute Effect</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(
+                    [
+                      ['silence', 'Silence', 'Clean 0 dB drop'],
+                      ['reverse', 'Reverse-Vocal Scramble', 'Backwards vocal feel'],
+                      ['muffle', '350 Hz Low-Pass Muffle', 'Soft muffled drop'],
+                      ['bleep', '1 kHz Bleep', 'Classic broadcast tone'],
+                      ['soft_chime', 'Soft Chime', '528 + 792 Hz chord'],
+                      ['custom_wav', 'Custom .WAV', 'Your own sound clip'],
+                    ] as const
+                  ).map(([val, label, hint]) => {
+                    const selected = draft.mute_mode === val
+                    const pKey = `effect:${val}`
+                    const isPlaying = preview.playingKey === pKey
+                    return (
+                      <div
+                        key={val}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setField('mute_mode', val)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            setField('mute_mode', val)
+                          }
+                        }}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                          selected
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/12'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-semibold truncate">{label}</div>
+                          <div className="text-[10.5px] text-[var(--text-muted)] truncate">{hint}</div>
+                        </div>
+                        <button
+                          type="button"
+                          title={isPlaying ? `Stop ${label} preview` : `Play ${label} preview`}
+                          aria-label={isPlaying ? `Stop ${label} preview` : `Play ${label} preview`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handlePreviewEffect(pKey, val, {
+                              bleepStyle: val === 'bleep' ? '1000hz' : draft.bleep_style,
+                              customWav: val === 'custom_wav' ? draft.custom_bleep_wav : undefined,
+                            })
+                          }}
+                          className={`h-8 w-8 rounded-lg inline-flex items-center justify-center shrink-0 transition cursor-pointer ${
+                            isPlaying
+                              ? 'bg-[var(--danger)] text-white'
+                              : 'bg-black/25 hover:bg-[var(--accent)] text-[var(--text-secondary)] hover:text-white'
+                          }`}
+                        >
+                          {isPlaying ? (
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3.5 text-[13px]">
-                <label className="space-y-1.5">
-                  <span className="text-xs text-[var(--text-muted)]">Mute Effect</span>
-                  <select
-                    value={draft.mute_mode}
-                    onChange={(e) => setField('mute_mode', e.target.value)}
-                    className="w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3"
-                  >
-                    <option value="silence">Silence</option>
-                    <option value="reverse">Reverse-Vocal Scramble</option>
-                    <option value="muffle">350 Hz Low-Pass Muffle</option>
-                    <option value="bleep">1 kHz Bleep</option>
-                    <option value="soft_chime">Soft Chime</option>
-                    <option value="custom_wav">Custom .WAV</option>
-                  </select>
-                </label>
-                <label className="space-y-1.5">
+                <div className="space-y-1.5 col-span-2">
                   <span className="text-xs text-[var(--text-muted)]">Bleep Style</span>
-                  <select
-                    value={draft.bleep_style}
-                    onChange={(e) => setField('bleep_style', e.target.value)}
-                    className="w-full h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3"
-                  >
-                    <option value="1000hz">1000 Hz Classic</option>
-                    <option value="soft_chime">Soft Chime</option>
-                  </select>
-                </label>
+                  <div className="flex gap-2">
+                    <select
+                      value={draft.bleep_style}
+                      onChange={(e) => setField('bleep_style', e.target.value)}
+                      className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3"
+                    >
+                      <option value="1000hz">1000 Hz Classic</option>
+                      <option value="soft_chime">Soft Chime</option>
+                    </select>
+                    <button
+                      type="button"
+                      title={
+                        preview.playingKey === 'bleep_style'
+                          ? 'Stop bleep preview'
+                          : 'Play bleep preview'
+                      }
+                      aria-label={
+                        preview.playingKey === 'bleep_style'
+                          ? 'Stop bleep preview'
+                          : 'Play bleep preview'
+                      }
+                      onClick={() =>
+                        handlePreviewEffect('bleep_style', 'bleep', {
+                          bleepStyle: draft.bleep_style || '1000hz',
+                        })
+                      }
+                      className={`h-10 w-10 rounded-xl inline-flex items-center justify-center border shrink-0 transition cursor-pointer ${
+                        preview.playingKey === 'bleep_style'
+                          ? 'bg-[var(--danger)] border-[var(--danger)] text-white'
+                          : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white'
+                      }`}
+                    >
+                      {preview.playingKey === 'bleep_style' ? (
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                      )}
+                    </button>
+                  </div>
+                </div>
                 <label className="space-y-1.5">
                   <span className="text-xs text-[var(--text-muted)]">Start Padding (s)</span>
                   <input
@@ -370,6 +473,35 @@ export function SettingsPage({
                     placeholder="Path to custom .wav file..."
                     className="flex-1 h-10 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3 text-sm"
                   />
+                  <button
+                    type="button"
+                    title={
+                      preview.playingKey === 'custom_wav_input'
+                        ? 'Stop custom audio preview'
+                        : 'Play custom audio preview'
+                    }
+                    aria-label={
+                      preview.playingKey === 'custom_wav_input'
+                        ? 'Stop custom audio preview'
+                        : 'Play custom audio preview'
+                    }
+                    onClick={() =>
+                      handlePreviewEffect('custom_wav_input', 'custom_wav', {
+                        customWav: draft.custom_bleep_wav,
+                      })
+                    }
+                    className={`h-10 w-10 rounded-xl inline-flex items-center justify-center border shrink-0 transition cursor-pointer ${
+                      preview.playingKey === 'custom_wav_input'
+                        ? 'bg-[var(--danger)] border-[var(--danger)] text-white'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-white'
+                    }`}
+                  >
+                    {preview.playingKey === 'custom_wav_input' ? (
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    )}
+                  </button>
                   <button
                     onClick={async () => {
                       const f = await nativePickFiles(
