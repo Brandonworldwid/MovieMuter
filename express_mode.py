@@ -48,7 +48,7 @@ def words_signature(candidate_words):
     """Return an 8-char SHA-1 hex digest of normalized candidate_words."""
     norm = sorted({str(w or "").strip().lower() for w in (candidate_words or []) if str(w or "").strip()})
     payload = "\n".join(norm).encode("utf-8", errors="ignore")
-    return hashlib.sha1(payload).hexdigest()[:8]
+    return hashlib.sha1(payload, usedforsecurity=False).hexdigest()[:8]
 
 
 def find_subtitle_source(video_path, lang_code="en", pre_probed_subs=None):
@@ -164,7 +164,7 @@ def load_subtitle_segments_for_express(
         except subprocess.TimeoutExpired:
             try:
                 proc.kill()
-            except Exception:
+            except OSError:
                 pass
             return None, "Timed out extracting embedded subtitle track."
         except Exception as exc:

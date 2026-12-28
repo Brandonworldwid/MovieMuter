@@ -14,7 +14,7 @@ try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-except Exception:
+except (OSError, AttributeError, ValueError):
     pass
 
 import engine_shared
@@ -63,7 +63,10 @@ def transcribe_and_generate_subtitles(
         speech_pad_ms=400,
     )
     vad_sig = f"{vad_params['threshold']}|{no_speech_threshold}|{vad_filter}"
-    vad_hash = hashlib.sha1((json.dumps(vad_params, sort_keys=True) + vad_sig).encode("utf-8", "ignore")).hexdigest()[:12]
+    vad_hash = hashlib.sha1(
+        (json.dumps(vad_params, sort_keys=True) + vad_sig).encode("utf-8", "ignore"),
+        usedforsecurity=False,
+    ).hexdigest()[:12]
     cache_path = subtitle_generator.get_transcription_cache_path(
         fingerprint_target, model_name, lang or "auto", task, initial_prompt, vad_hash
     )
@@ -182,7 +185,7 @@ def transcribe_and_generate_subtitles(
                     if model is not None:
                         del model
                         model = None
-                except Exception:
+                except (NameError, RuntimeError):
                     pass
                 gc.collect()
 
@@ -247,7 +250,7 @@ def transcribe_and_generate_subtitles(
         if model is not None:
             del model
         gc.collect()
-    except Exception:
+    except (NameError, RuntimeError):
         pass
     return True
 
@@ -370,7 +373,7 @@ if __name__ == "__main__":
     try:
         sys.stdout.flush()
         sys.stderr.flush()
-    except Exception:
+    except (OSError, ValueError):
         pass
     if success:
         os._exit(0)

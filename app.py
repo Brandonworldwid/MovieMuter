@@ -20,16 +20,16 @@ from backend.native_bridge import NativeBridge
 def _enable_crash_log() -> None:
     try:
         log_path = os.path.join(engine_shared.get_logs_dir(), "crash.log")
-        fh = open(log_path, "a", encoding="utf-8", errors="replace")
+        fh = open(log_path, "a", encoding="utf-8", errors="replace")  # audit: ignore[PRF003] process-lifetime crash log
         faulthandler.enable(file=fh, all_threads=True)
-    except Exception:
+    except (OSError, RuntimeError):
         pass
     # Under pythonw.exe / PyInstaller console=False, stdout & stderr can be None,
     # which crashes libraries that call .write() or .isatty().
     if sys.stdout is None:
-        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # audit: ignore[PRF003] process-lifetime devnull stream
     if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # audit: ignore[PRF003] process-lifetime devnull stream
 
 
 def _resolve_frontend_dist() -> str:
@@ -153,6 +153,6 @@ if __name__ == "__main__":
             with open(lp, "a", encoding="utf-8", errors="replace") as f:
                 f.write(f"\n=== Fatal Startup Error ({time.strftime('%Y-%m-%d %H:%M:%S')}) ===\n")
                 traceback.print_exc(file=f)
-        except Exception:
+        except OSError:
             pass
         sys.exit(1)
